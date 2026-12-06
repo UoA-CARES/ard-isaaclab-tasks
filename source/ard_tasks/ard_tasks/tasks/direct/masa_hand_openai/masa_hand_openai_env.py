@@ -173,9 +173,6 @@ class MasaHandOpenAIEnv(DirectRLEnv):
         )
 
     def _get_observations(self) -> dict:
-        self.fingertip_force_sensors = self.hand.root_physx_view.get_link_incoming_joint_force()[
-            :, self.finger_bodies
-        ]
         return {"policy": self.compute_reduced_observations(), "critic": self.compute_full_state()}
 
     def _get_rewards(self) -> torch.Tensor:
@@ -205,11 +202,41 @@ class MasaHandOpenAIEnv(DirectRLEnv):
         The fixed evaluation metric (`fitness_function`) is logged from
         `_get_dones`, outside this method, and must not be touched here.
         """
-        total_reward = torch.zeros(self.num_envs, device=self.device)
-        reward_components: dict[str, torch.Tensor] = {}
+        # reward scales (Shadow Hand OpenAI values)
+        dist_reward_scale = -10.0
+        rot_reward_scale = 1.0
+        rot_eps = 0.1
+        action_penalty_scale = -0.0002
+        reach_goal_bonus = 250
+        fall_penalty = -50
 
-        return total_reward, reward_components
-    
+        dist_rew = self.goal_dist * dist_reward_scale
+        rot_rew = 1.0 / (torch.abs(self.rot_dist) + rot_eps) * rot_reward_scale
+        action_penalty = torch.sum(self.actions**2, dim=-1) * action_penalty_scale
+
+        total_reward = dist_rew + rot_rew + action_penalty
+        # success bonus: object orientation within `success_tolerance` of the goal this step
+        goal_bonus = torch.where(
+            self.goal_resets.bool(),
+            torch.full_like(total_reward, float(reach_goal_bonus)),
+            torch.zeros_like(total_reward),
+        )
+        # fall penalty: object drifted past `fall_dist` from the in-hand position
+        fall_pen = torch.where(
+            self.goal_dist >= self.cfg.fall_dist,
+            torch.full_like(total_reward, float(fall_penalty)),
+            torch.zeros_like(total_reward),
+        )
+        total_reward = total_reward + goal_bonus + fall_pen
+
+        return total_reward, {
+            "dist": dist_rew,
+            "rot": rot_rew,
+            "action_penalty": action_penalty,
+            "goal_bonus": goal_bonus,
+            "fall_penalty": fall_pen,
+        }
+
     def _get_dones(self) -> tuple[torch.Tensor, torch.Tensor]:
         self._compute_intermediate_values()
 
@@ -404,8 +431,6 @@ class MasaHandOpenAIEnv(DirectRLEnv):
                 self.fingertip_pos.view(self.num_envs, self.num_fingertips * 3),
                 self.fingertip_rot.view(self.num_envs, self.num_fingertips * 4),
                 self.fingertip_velocities.view(self.num_envs, self.num_fingertips * 6),
-                self.cfg.force_torque_obs_scale
-                * self.fingertip_force_sensors.view(self.num_envs, self.num_fingertips * 6),
                 # actions
                 self.actions,
             ),
