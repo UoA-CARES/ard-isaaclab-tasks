@@ -92,7 +92,7 @@ class MasaHandOpenAIEnv(DirectRLEnv):
         self.reset_goal_buf = torch.zeros(self.num_envs, dtype=torch.bool, device=self.device)
         # used to compare object position
         self.in_hand_pos = self.object.data.default_root_state[:, 0:3].clone()
-        self.in_hand_pos[:, 2] -= 0.04
+        self.in_hand_pos[:, 2] = 0.56
         # default goal positions
         self.goal_rot = torch.zeros((self.num_envs, 4), dtype=torch.float, device=self.device)
         self.goal_rot[:, 0] = 1.0
@@ -321,9 +321,10 @@ class MasaHandOpenAIEnv(DirectRLEnv):
         # reset object
         object_default_state = self.object.data.default_root_state.clone()[env_ids]
         pos_noise = sample_uniform(-1.0, 1.0, (len(env_ids), 3), device=self.device)
+        pos_noise = pos_noise * torch.tensor(self.cfg.reset_position_noise, device=self.device)
         # global object positions
         object_default_state[:, 0:3] = (
-            object_default_state[:, 0:3] + self.cfg.reset_position_noise * pos_noise + self.scene.env_origins[env_ids]
+            object_default_state[:, 0:3] + pos_noise + self.scene.env_origins[env_ids]
         )
 
         rot_noise = sample_uniform(-1.0, 1.0, (len(env_ids), 2), device=self.device)  # noise for X and Y rotation

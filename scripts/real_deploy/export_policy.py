@@ -65,7 +65,7 @@ def task_settings(env):
         limits = {j["urdf_name"]: j["limits_rad"] for j in json.load(f)["joints"]}
     init = env["robot_cfg"]["init_state"]
     in_hand = list(env["object_cfg"]["init_state"]["pos"])
-    in_hand[2] -= 0.04  # as in the env
+    in_hand[2] = 0.56  # as in the env
     return {
         "obs_dim": space_size(env["observation_space"]),
         "joint_names": JOINT_NAMES,

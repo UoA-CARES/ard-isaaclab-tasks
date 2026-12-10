@@ -226,7 +226,7 @@ class MasaHandOpenAIEnvCfg(DirectRLEnvCfg):
             mass_props=sim_utils.MassPropertiesCfg(mass=0.048),
             semantic_tags=[("class", "cube")],
         ),
-        init_state=RigidObjectCfg.InitialStateCfg(pos=(0.0, -0.39, 0.6), rot=(1.0, 0.0, 0.0, 0.0)),
+        init_state=RigidObjectCfg.InitialStateCfg(pos=(0.0, -0.39, 0.56), rot=(1.0, 0.0, 0.0, 0.0)),
     )
     # goal object (same size as the in-hand object)
     goal_object_cfg: VisualizationMarkersCfg = VisualizationMarkersCfg(
@@ -250,7 +250,7 @@ class MasaHandOpenAIEnvCfg(DirectRLEnvCfg):
     enable_cameras: bool = False
 
     # reset
-    reset_position_noise = 0.01  # range of position at reset
+    reset_position_noise = (0.03, 0.015, 0.01)  # range of position at reset (x, y, z)
     reset_dof_pos_noise = 0.2  # range of dof pos at reset
     reset_dof_vel_noise = 0.0  # range of dof vel at reset
     # joints reset exactly to the default pose (no noise): they move fingers sideways, and
