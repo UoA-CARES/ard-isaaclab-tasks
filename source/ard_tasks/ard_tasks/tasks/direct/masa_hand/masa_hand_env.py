@@ -95,7 +95,7 @@ class MasaHandEnv(DirectRLEnv):
         self.goal_rot = torch.zeros((self.num_envs, 4), dtype=torch.float, device=self.device)
         self.goal_rot[:, 0] = 1.0
         self.goal_pos = torch.zeros((self.num_envs, 3), dtype=torch.float, device=self.device)
-        self.goal_pos[:, :] = torch.tensor([-0.2, -0.45, 0.68], device=self.device)
+        self.goal_pos[:, :] = torch.tensor([0.2011, 0.25462, 0.12386], device=self.device)
         # initialize goal marker
         self.goal_markers = VisualizationMarkers(self.cfg.goal_object_cfg)
 
@@ -112,8 +112,8 @@ class MasaHandEnv(DirectRLEnv):
         # add hand, in-hand object, and goal object
         self.hand = Articulation(self.cfg.robot_cfg)
         self.object = RigidObject(self.cfg.object_cfg)
-        # add ground plane
-        spawn_ground_plane(prim_path="/World/ground", cfg=GroundPlaneCfg())
+        # add ground plane, 0.556 m under the STag marker (z = 0 is the marker, not the ground)
+        spawn_ground_plane(prim_path="/World/ground", cfg=GroundPlaneCfg(), translation=(0.0, 0.0, -0.55614))
         # add cameras if enabled
         if self.cfg.enable_cameras:
             self.cameras = {

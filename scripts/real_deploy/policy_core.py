@@ -2,15 +2,13 @@
 
 Everything that must match the simulation is in this file:
 
-  * the frame conversion between the cube tracker (hand_root) and the sim (env frame);
   * the fingertip positions, from the measured joints and the URDF;
   * the 43-number observation and the network;
   * the target smoothing and the speed cap (60 Hz, three times per policy step).
 
-Frames and units
-  hand_root  the cube tracker's frame: the centre of the forearm tag, y to the fingertips,
-             z out of the tag (up), x to the little finger. Metres.
-  env        the sim's frame: hand_root turned 180 deg about z, then moved.
+Frame and units
+  hand_root  the cube tracker's frame, and the sim's env frame: the centre of the forearm tag, y to the
+             fingertips, z out of the tag (up), x to the little finger. Metres. There is no other frame here.
 Quaternions are (w, x, y, z) here, as in Isaac Lab. ROS and scipy use (x, y, z, w).
 """
 
@@ -83,39 +81,18 @@ def rotation_distance(q, goal):
 
 
 def random_goal(rng):
-    """A target orientation in the env frame, sampled as in training: about x, then about y."""
+    """A target orientation, sampled as in training: about x, then about y."""
     a, b = rng.uniform(-np.pi, np.pi, 2)
     return quat_mul(quat_axis_angle([1, 0, 0], a), quat_axis_angle([0, 1, 0], b))
 
 
-def turned_goal(cube_quat_env, angle):
+def turned_goal(cube_quat, angle):
     """The cube's present orientation turned about the vertical axis (an easy target)."""
-    goal = quat_mul(quat_axis_angle([0, 0, 1], angle), cube_quat_env)
+    goal = quat_mul(quat_axis_angle([0, 0, 1], angle), cube_quat)
     return goal if goal[0] >= 0 else -goal  # the sim's goals all have w >= 0
 
 
-# ---------------------------------------------------------------- frames
-class Frame:
-    """hand_root <-> env. The pose is the sim root link's (init_state of the robot config)."""
-
-    def __init__(self, pos, quat):
-        self.pos = np.asarray(pos, dtype=float)
-        self.quat = np.asarray(quat, dtype=float)
-        self.rot = quat_to_matrix(self.quat)
-
-    def pos_to_env(self, p):
-        return np.asarray(p) @ self.rot.T + self.pos
-
-    def pos_to_root(self, p):
-        return (np.asarray(p) - self.pos) @ self.rot
-
-    def quat_to_env(self, q):
-        return quat_mul(self.quat, q)
-
-    def quat_to_root(self, q):
-        return quat_mul(quat_conj(self.quat), q)
-
-
+# ---------------------------------------------------------------- fingertips
 class Fingertips:
     """Fingertip link origins in hand_root, from measured joints. Reuses the stack's kinematics."""
 
@@ -136,6 +113,12 @@ class Fingertips:
 
 
 # ---------------------------------------------------------------- policy
+def trained_in_hand_root(meta):
+    """Was the tag (the sim hand's root link) at the sim's origin, not turned? Up to commit 48a8efd it was not:
+    those policies need their inputs in the old sim frame, which this code does not give."""
+    return not any(meta["root_pos"]) and list(meta["root_quat"]) == [1.0, 0.0, 0.0, 0.0]
+
+
 class Network:
     """A policy file (.pt): observation in, action out. It does not matter which RL algorithm made it.
 
@@ -149,6 +132,9 @@ class Network:
         extra = {"meta.json": ""}
         self.module = torch.jit.load(path, map_location="cpu", _extra_files=extra).eval()
         self.meta = json.loads(extra["meta.json"])
+        if not trained_in_hand_root(self.meta):
+            raise ValueError(f"{os.path.basename(path)} was trained in the old sim frame"
+                             f" (tag at {self.meta['root_pos']}, not at the origin)")
         for _ in range(20):  # warm up: PyTorch optimizes the network in its first calls (40 ms once)
             self(np.zeros(self.meta["obs_dim"]))
         self.reset()
@@ -178,43 +164,40 @@ class HandPolicy:
         self.decimation = m["decimation"]
         self.alpha = m["act_moving_average"]
         self.max_step = np.deg2rad(m["motor_max_velocity_deg_s"]) * self.dt
-        self.frame = Frame(m["root_pos"], m["root_quat"])
         self.tips = Fingertips(m["fingertip_names"])
         self.in_hand_pos = np.array(m["in_hand_pos"])
-        self.goal = np.array([1.0, 0.0, 0.0, 0.0])  # env frame
+        self.goal = np.array([1.0, 0.0, 0.0, 0.0])
         self.reset(np.zeros(len(self.joints)))
 
     def reset(self, joint_pos):
         self.net.reset()
         self.prev_target = np.clip(np.asarray(joint_pos, dtype=float), self.lower, self.upper)
         self.action = np.zeros(len(self.joints))
-        self.cube_quat = None  # env frame, sign kept from one step to the next
+        self.cube_quat = None  # sign kept from one step to the next
 
     # ------------------------------------------------------------ cube
-    def cube_to_env(self, pos_root, quat_root):
-        """Tracker pose -> env frame. Keeps the quaternion's sign continuous (q and -q are the same
-        rotation, but not the same network input); the first one has w >= 0, as after a sim reset."""
-        q = self.frame.quat_to_env(quat_root)
+    def keep_sign(self, q):
+        """Keeps the cube quaternion's sign continuous (q and -q are the same rotation, but not the
+        same network input); the first one has w >= 0, as after a sim reset."""
         flip = q[0] < 0 if self.cube_quat is None else np.dot(q, self.cube_quat) < 0
         self.cube_quat = -q if flip else q
-        return self.frame.pos_to_env(pos_root), self.cube_quat
+        return self.cube_quat
 
-    def cube_distance(self, pos_env):
-        return float(np.linalg.norm(pos_env - self.in_hand_pos))
+    def cube_distance(self, cube_pos):
+        return float(np.linalg.norm(cube_pos - self.in_hand_pos))
 
     # ------------------------------------------------------------ control
-    def observe(self, joint_pos, pos_env, quat_env):
-        tips = self.frame.pos_to_env(self.tips.in_root(dict(zip(self.joints, joint_pos))))
-        rel = quat_mul(quat_env, quat_conj(self.goal))
-        obs = np.concatenate([tips.ravel(), pos_env, rel, self.action])
+    def observe(self, joint_pos, cube_pos, cube_quat):
+        tips = self.tips.in_root(dict(zip(self.joints, joint_pos)))
+        rel = quat_mul(cube_quat, quat_conj(self.goal))
+        obs = np.concatenate([tips.ravel(), cube_pos, rel, self.action])
         if len(obs) != self.meta["obs_dim"]:
             raise ValueError(f"this policy needs {self.meta['obs_dim']} inputs, but the observation here has {len(obs)}")
         return obs
 
-    def step_policy(self, joint_pos, pos_root, quat_root):
+    def step_policy(self, joint_pos, cube_pos, cube_quat):
         """20 Hz. Measured joints (rad, self.joints order) and tracker pose -> observation. Sets the action."""
-        pos_env, quat_env = self.cube_to_env(pos_root, quat_root)
-        obs = self.observe(joint_pos, pos_env, quat_env)
+        obs = self.observe(joint_pos, cube_pos, self.keep_sign(cube_quat))
         self.action = self.net(obs)
         return obs
 
@@ -230,7 +213,16 @@ class HandPolicy:
 
 
 def policy_files(folder=POLICY_DIR):
-    """{'v160': path} of the exported policies, in natural order (v80 before v160)."""
+    """{'v160': path} of the exported policies, in natural order (v80 before v160). Files that Network
+    refuses (trained in the old sim frame) are left out."""
     names = [f[:-3] for f in os.listdir(folder) if f.endswith(".pt")] if os.path.isdir(folder) else []
     natural = lambda n: [int(x) if x.isdigit() else x for x in re.split(r"(\d+)", n)]
-    return {n: os.path.join(folder, n + ".pt") for n in sorted(names, key=natural)}
+    files = {}
+    for n in sorted(names, key=natural):
+        path = os.path.join(folder, n + ".pt")
+        try:
+            Network(path)
+            files[n] = path
+        except ValueError as e:
+            print(f"Left out: {e}")
+    return files

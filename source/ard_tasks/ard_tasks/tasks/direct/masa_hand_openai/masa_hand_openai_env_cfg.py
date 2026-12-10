@@ -226,7 +226,8 @@ class MasaHandOpenAIEnvCfg(DirectRLEnvCfg):
             mass_props=sim_utils.MassPropertiesCfg(mass=0.048),
             semantic_tags=[("class", "cube")],
         ),
-        init_state=RigidObjectCfg.InitialStateCfg(pos=(0.0, -0.39, 0.56), rot=(1.0, 0.0, 0.0, 0.0)),
+        # over the fingers, measured from the STag marker (the env frame's origin, see HAND_V2_LEFT_CONFIG)
+        init_state=RigidObjectCfg.InitialStateCfg(pos=(0.0011, 0.19462, 0.00386), rot=(1.0, 0.0, 0.0, 0.0)),
     )
     # goal object (same size as the in-hand object)
     goal_object_cfg: VisualizationMarkersCfg = VisualizationMarkersCfg(

@@ -115,7 +115,7 @@ class RunLog:
         out = {"meta": json.dumps({"joint_names": self.joints, "sent": self.sent, "stopped": reason,
                                    "successes": successes, **loop})}
         for rows, keys in ((self.ticks, ("tick_t", "target", "joint_pos", "joint_vel")),
-                           (self.steps, ("step_t", "obs", "action", "cube_pos_root", "cube_quat_root", "goal_env",
+                           (self.steps, ("step_t", "obs", "action", "cube_pos_root", "cube_quat_root", "goal_root",
                                          "loop_hz", "cube_hz", "joint_hz", "policy_ms"))):
             for i, key in enumerate(keys):
                 out[key] = np.array([r[i] for r in rows])
@@ -351,13 +351,13 @@ class DeployNode(Node):
         return None
 
     def cube_distance(self):
-        return self.policy.cube_distance(self.policy.frame.pos_to_env(self.cube_pos))
+        return self.policy.cube_distance(self.cube_pos)
 
     def rotation_error(self):
         """Angle between the cube and the target (rad), or None."""
         if self.cube_quat is None or self.goal is None:
             return None
-        return rotation_distance(self.policy.frame.quat_to_env(self.cube_quat), self.goal)
+        return rotation_distance(self.cube_quat, self.goal)
 
     # ------------------------------------------------------------ commands (called by the window)
     def load_policy(self, name):
@@ -373,7 +373,7 @@ class DeployNode(Node):
                     self.message = "no cube yet: the easy target needs its orientation"
                     return False
                 turn = np.deg2rad(EASY_TURN_DEG) * self.rng.choice([-1.0, 1.0])
-                self.goal = turned_goal(self.policy.frame.quat_to_env(self.cube_quat), turn)
+                self.goal = turned_goal(self.cube_quat, turn)
             else:
                 self.goal = random_goal(self.rng)
             self.policy.goal = self.goal
@@ -681,7 +681,7 @@ class Window(QWidget):
 
         self.numbers = {}
         grid = QGridLayout()
-        for i, key in enumerate(("rotation error", "cube (sim frame)", "distance to in-hand point", "successes",
+        for i, key in enumerate(("rotation error", "cube (hand_root)", "distance to in-hand point", "successes",
                                  "hand", "tracker", "law", "loop",
                                  "late ticks (this run)", "cube pose rate", "joint rate", "policy step")):
             grid.addWidget(QLabel(key), i // 4 * 2, i % 4)
@@ -741,25 +741,25 @@ class Window(QWidget):
             mode, message, law, torque = n.mode, n.message, n.law, n.torque
             joints_ok, seen = now - n.joint_time <= JOINTS_STALE_S, n.cube_seen(now)
             cube_pos, cube_quat, goal = n.cube_pos, n.cube_quat, n.goal
-            cam_rot, cam_pos, frame, error = n.cam_rot, n.cam_pos, n.policy.frame, n.rotation_error()
+            cam_rot, cam_pos, error = n.cam_rot, n.cam_pos, n.rotation_error()
             dist = n.cube_distance() if seen else None
             problems = n.problems() if mode == "idle" else []
             successes, tolerance = n.successes, n.policy.meta["success_tolerance"]
             loop_hz, cube_hz, joint_hz = n.loop.hz(now), n.cube_rate.hz(now), n.joint_rate.hz(now)
             late, gap, policy_ms, policy_ms_max = n.late_ticks, n.longest_gap, n.policy_ms, n.policy_ms_max
-            in_hand = frame.pos_to_root(n.policy.in_hand_pos)
+            in_hand = n.policy.in_hand_pos
 
         # both cubes from the same viewpoint
         view = view_rotation(cam_rot, cam_pos, cube_pos if seen else in_hand)
         self.real.show_cube(view @ quat_to_matrix(cube_quat) if seen else None, "the cube is not tracked")
-        self.target.show_cube(view @ quat_to_matrix(frame.quat_to_root(goal)) if goal is not None else None,
+        self.target.show_cube(view @ quat_to_matrix(goal) if goal is not None else None,
                               "click NEW TARGET or RUN")
         n.video.cubes = (self.real.rot, self.target.rot)  # the same views go into the run video
         self._show_camera(now)
 
         text = {
             "rotation error": f"{np.degrees(error):.0f} deg (goal {np.degrees(tolerance):.0f})" if seen and error is not None else "-",
-            "cube (sim frame)": "({:.3f}, {:.3f}, {:.3f})".format(*frame.pos_to_env(cube_pos)) if seen else "-",
+            "cube (hand_root)": "({:.3f}, {:.3f}, {:.3f})".format(*cube_pos) if seen else "-",
             "distance to in-hand point": f"{dist * 100:.1f} cm" if dist is not None else "-",
             "successes": str(successes),
             "hand": ("OK" if joints_ok else "no joint states") + (", torque on" if torque else ", torque off"),

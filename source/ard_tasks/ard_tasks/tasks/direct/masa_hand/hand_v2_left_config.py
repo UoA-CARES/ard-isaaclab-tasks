@@ -69,11 +69,13 @@ HAND_V2_LEFT_CONFIG = ArticulationCfg(
         ),
     ),
     init_state=ArticulationCfg.InitialStateCfg(
-        # pose of the root link = the arm's STag marker centre (scripts/add_stag_marker.py).
-        # Marker up (arm level, palm up and tilted 20 deg with the fingertips down), fingers
-        # along -y, fingers (not palm) under the cube spawn point
-        pos=(0.0011, -0.19538, 0.55614),
-        rot=(0.0, 0.0, 0.0, 1.0),
+        # pose of the root link = the arm's STag marker centre (scripts/add_stag_marker.py). It is the
+        # origin of the env frame, so the env frame is the real cube tracker's frame (hand_root in
+        # Sim2realhandnode): x to the little finger, y to the fingertips, z up. Do not move or turn it:
+        # scripts/real_deploy gives the policy the tracker's poses without any conversion.
+        # Marker up: arm level, palm up and tilted 20 deg with the fingertips down.
+        pos=(0.0, 0.0, 0.0),
+        rot=(1.0, 0.0, 0.0, 0.0),
         joint_pos={".*": 0.0},
     ),
     actuators={

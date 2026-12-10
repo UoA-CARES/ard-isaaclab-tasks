@@ -137,9 +137,16 @@ env_yaml = os.path.join(os.path.dirname(os.path.dirname(args.checkpoint)), "para
 if not os.path.isfile(env_yaml):
     sys.exit(f"no {env_yaml}: the motor cap of the run is not known")
 with open(env_yaml) as f:
-    found = re.search(r"^motor_max_velocity_deg_s:\s*([0-9.eE+-]+)\s*$", f.read(), re.M)
+    recorded = f.read()
+found = re.search(r"^motor_max_velocity_deg_s:\s*([0-9.eE+-]+)\s*$", recorded, re.M)
 if found is None:
     sys.exit(f"no motor_max_velocity_deg_s in {env_yaml}")
+# Up to commit 48a8efd the forearm tag (the hand's root link) was not at the sim's origin. A policy trained then
+# gets its inputs in another frame here, and would move the hands wrongly.
+tag = re.search(r"^robot_cfg:\n(?: .*\n)*?  init_state:\n    pos: .*\n    - (\S+)\n    - (\S+)\n    - (\S+)\n", recorded, re.M)
+if tag is None or any(float(x) for x in tag.groups()):
+    sys.exit(f"{args.checkpoint}\nwas trained in the old sim frame (the tag is not at the origin in {env_yaml}):"
+             " use a policy trained after commit 48a8efd")
 run_cap = float(found.group(1))
 args.max_speed = run_cap if args.max_speed is None else args.max_speed
 # the env as the run was trained: its motor cap (unless given on the command line)

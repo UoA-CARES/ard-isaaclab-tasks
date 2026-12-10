@@ -186,7 +186,7 @@ def main():
             physics_material=RigidBodyMaterialCfg(static_friction=1.0, dynamic_friction=1.0),
         )
     )
-    sim.set_camera_view((0.6, 0.5, 1.0), (0.0, -0.3, 0.55))
+    sim.set_camera_view((-0.6, -0.7, 0.44), (0.0, 0.1, -0.01))
     scene = InteractiveScene((VideoSceneCfg if args.video else SceneCfg)(num_envs=n, env_spacing=0.5))
     sim.reset()
     robot = scene["robot"]

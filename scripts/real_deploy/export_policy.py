@@ -24,7 +24,7 @@ import time
 import torch
 import yaml
 
-from policy_core import POLICY_DIR, REPO
+from policy_core import POLICY_DIR, REPO, trained_in_hand_root
 
 MODEL_JSON = os.path.join(
     REPO, "source/ard_tasks/ard_tasks/tasks/direct/masa_hand/assets/hand_v2_left/model.json"
@@ -65,7 +65,7 @@ def task_settings(env):
         limits = {j["urdf_name"]: j["limits_rad"] for j in json.load(f)["joints"]}
     init = env["robot_cfg"]["init_state"]
     in_hand = list(env["object_cfg"]["init_state"]["pos"])
-    in_hand[2] = 0.56  # as in the env
+    in_hand[2] = 0.00386  # as in the env
     return {
         "obs_dim": space_size(env["observation_space"]),
         "joint_names": JOINT_NAMES,
@@ -147,6 +147,9 @@ def export(run_dir):
     with open(only(os.path.join(run_dir, "output/outputs/*/*/.hydra/config.yaml"))) as f:
         cfg = yaml.safe_load(f)
     meta = task_settings(cfg["env"])
+    if not trained_in_hand_root(meta):
+        print(f"skipped (trained in the old sim frame): {os.path.relpath(run_dir, REPO)}")
+        return
     module, source = load_rl_games(run_dir, cfg["agent"]["params"], meta["obs_dim"])
     meta["source"] = source
     meta["run"] = os.path.basename(run_dir)
