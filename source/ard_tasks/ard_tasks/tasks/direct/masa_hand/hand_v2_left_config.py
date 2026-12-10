@@ -33,7 +33,9 @@ HAND_V2_LEFT_USD_PATH = os.path.join(
 HAND_V2_LEFT_SIM_MODEL_PATH = os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "assets", "hand_v2_left", "model.json"
 )
-"""Joint limits, frame signs and tendon routing of the real hand (from the stack's export tool)."""
+"""Joint limits, frame signs and tendon routing of the real hand (from the stack's export tool).
+One limit is changed by hand: palm_abd_add ends at 30 deg, where the real palm stops (measured 2026-12-09).
+The robot config, and so a new export, says 45: change it again after an export."""
 
 HAND_V2_LEFT_MOTOR_MAX_VELOCITY_DEG_S = 240.0
 """Motor speed cap (deg/s), measured on the real hand (2026-10-13); the XC330 hardware maximum is 316.
