@@ -58,7 +58,7 @@ class EventCfg:
             "asset_cfg": SceneEntityCfg("robot", body_names=["palm_.*", ".*_(pp|ip|dp)"]),
             "static_friction_range": (1.0, 1.5),
             "dynamic_friction_range": (0.8, 1.2),
-            "restitution_range": (1.0, 1.0),
+            "restitution_range": (0.0, 0.3),
             "num_buckets": 250,
             "make_consistent": True,
         },
@@ -71,7 +71,7 @@ class EventCfg:
             "asset_cfg": SceneEntityCfg("robot", body_names=[".*_mcp", "arm_.*"]),
             "static_friction_range": (0.25, 0.45),
             "dynamic_friction_range": (0.2, 0.35),
-            "restitution_range": (1.0, 1.0),
+            "restitution_range": (0.0, 0.3),
             "num_buckets": 250,
             "make_consistent": True,
         },
@@ -82,7 +82,7 @@ class EventCfg:
         mode="reset",
         params={
             "asset_cfg": SceneEntityCfg("robot", joint_names=".*"),
-            "stiffness_distribution_params": (0.75, 1.5),
+            "stiffness_distribution_params": (0.75, 3.0),
             "damping_distribution_params": (0.3, 3.0),
             "operation": "scale",
             "distribution": "log_uniform",
@@ -108,10 +108,11 @@ class EventCfg:
         mode="reset",
         params={
             "asset_cfg": SceneEntityCfg("object"),
-            "static_friction_range": (0.7, 1.3),
-            "dynamic_friction_range": (1.0, 1.0),
-            "restitution_range": (1.0, 1.0),
+            "static_friction_range": (0.25, 0.45),
+            "dynamic_friction_range": (0.2, 0.35),
+            "restitution_range": (0.0, 0.3),
             "num_buckets": 250,
+            "make_consistent": True,
         },
     )
     object_scale_mass = EventTerm(
