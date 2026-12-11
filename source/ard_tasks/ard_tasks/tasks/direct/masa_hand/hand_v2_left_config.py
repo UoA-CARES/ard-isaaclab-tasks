@@ -14,6 +14,8 @@ The USD is built from the robot-hand-control-stack URDF by ``scripts/convert_mas
 Rerun it when the URDF changes.
 
 * From the URDF: links, frames, joint axes, 1 Nm effort limit, no joint friction.
+* Palm: two silicone pads, 4.5 mm thick (from the pad mould's CAD), with collision pieces that
+  match their flat top. Old policies (before 2026-12-10) were trained without them.
 * From ``scripts/add_stag_marker.py``: the STag marker glued on the arm. The root link is
   moved onto the marker centre, so ``init_state`` gives the marker's pose.
 * From the stack's ``model.json`` (applied by the env): joint limits.
@@ -60,8 +62,8 @@ HAND_V2_LEFT_CONFIG = ArticulationCfg(
             max_contact_impulse=1e32,
         ),
         articulation_props=sim_utils.ArticulationRootPropertiesCfg(
-            # fingers cannot pass through each other. Overlapping palm-finger pairs are
-            # filtered in the USD (scripts/convert_masa_hand.py), or the hand jams.
+            # fingers cannot pass through each other or through the palm. Four finger-palm pairs
+            # that never touch are filtered in the USD (scripts/convert_masa_hand.py).
             enabled_self_collisions=True,
             solver_position_iteration_count=8,
             solver_velocity_iteration_count=0,
