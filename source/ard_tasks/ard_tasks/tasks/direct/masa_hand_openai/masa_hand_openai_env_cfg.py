@@ -281,6 +281,7 @@ class MasaHandOpenAIEnvCfg(DirectRLEnvCfg):
     act_moving_average = 0.3
     fall_dist = 0.24
     success_tolerance = 0.4
+    success_hold_time_s = 0.5  # object must stay within success_tolerance this long (s) to count as a success
     max_consecutive_success = 50
     av_factor = 0.1
 

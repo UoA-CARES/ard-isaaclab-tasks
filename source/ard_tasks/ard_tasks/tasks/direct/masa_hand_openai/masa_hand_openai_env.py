@@ -133,6 +133,9 @@ class MasaHandOpenAIEnv(DirectRLEnv):
         # track successes
         self.successes = torch.zeros(self.num_envs, dtype=torch.float, device=self.device)
         self.consecutive_successes = torch.zeros(1, dtype=torch.float, device=self.device)
+        # steps in a row with the object within `success_tolerance`; success after `success_hold_steps`
+        self.hold_steps = torch.zeros(self.num_envs, dtype=torch.long, device=self.device)
+        self.success_hold_steps = max(1, round(self.cfg.success_hold_time_s / self.step_dt))
 
         # unit tensors
         self.x_unit_tensor = torch.tensor([1, 0, 0], dtype=torch.float, device=self.device).repeat((self.num_envs, 1))
@@ -305,13 +308,18 @@ class MasaHandOpenAIEnv(DirectRLEnv):
         self.goal_dist = torch.norm(self.object_pos - self.in_hand_pos, p=2, dim=-1)
         self.rot_dist = rotation_distance(self.object_rot, self.goal_rot)
 
+        # hold check: object orientation within `success_tolerance` for `success_hold_steps` in a row
+        in_tolerance = torch.abs(self.rot_dist) <= self.cfg.success_tolerance
+        self.hold_steps = torch.where(in_tolerance, self.hold_steps + 1, torch.zeros_like(self.hold_steps))
+        self.goal_held = self.hold_steps >= self.success_hold_steps
+
         # reset when cube has fallen
         out_of_reach = self.goal_dist >= self.cfg.fall_dist
 
         if self.cfg.max_consecutive_success > 0:
             # Reset progress (episode length buf) on goal envs if max_consecutive_success > 0
             self.episode_length_buf = torch.where(
-                torch.abs(self.rot_dist) <= self.cfg.success_tolerance,
+                self.goal_held,
                 torch.zeros_like(self.episode_length_buf),
                 self.episode_length_buf,
             )
@@ -335,9 +343,9 @@ class MasaHandOpenAIEnv(DirectRLEnv):
         tensor, so the goal-pose reset below (which zeroes ``self.reset_goal_buf``)
         does not clear the flags the reward still needs to read.
         """
-        # Envs whose object orientation reached the goal this step.
+        # Envs whose object orientation was held at the goal long enough, this step.
         self.goal_resets = torch.where(
-            torch.abs(self.rot_dist) <= self.cfg.success_tolerance,
+            self.goal_held,
             torch.ones_like(self.reset_goal_buf),
             self.reset_goal_buf,
         )
@@ -436,6 +444,7 @@ class MasaHandOpenAIEnv(DirectRLEnv):
         self.goal_markers.visualize(goal_pos, self.goal_rot)
 
         self.reset_goal_buf[env_ids] = 0
+        self.hold_steps[env_ids] = 0
 
     def _compute_intermediate_values(self):
         # data for hand
