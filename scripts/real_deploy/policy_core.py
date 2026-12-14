@@ -164,6 +164,9 @@ class HandPolicy:
         self.decimation = m["decimation"]
         self.alpha = m["act_moving_average"]
         self.max_step = np.deg2rad(m["motor_max_velocity_deg_s"]) * self.dt
+        # trained with the target walk: the sim's walk and motor guard are the real hand's own (pid3 slew
+        # and the driver's guard), so the targets go out unguarded, as the sim's policy targets
+        self.hand_limits_speed = m.get("joint_target_slew_deg_s", 0.0) > 0
         self.tips = Fingertips(m["fingertip_names"])
         self.in_hand_pos = np.array(m["in_hand_pos"])
         self.goal = np.array([1.0, 0.0, 0.0, 0.0])
@@ -206,8 +209,8 @@ class HandPolicy:
         target = 0.5 * (self.action + 1.0) * (self.upper - self.lower) + self.lower
         target = self.alpha * target + (1.0 - self.alpha) * self.prev_target
         step = np.clip(target, self.lower, self.upper) - self.prev_target
-        # one factor for the whole hand, as in the sim's _apply_action
-        overshoot = np.abs(step).max() / self.max_step
+        # one factor for the whole hand, as in the sim's _apply_action (only without the target walk)
+        overshoot = 1.0 if self.hand_limits_speed else np.abs(step).max() / self.max_step
         self.prev_target = self.prev_target + step / max(overshoot, 1.0)
         return self.prev_target
 

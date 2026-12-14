@@ -33,6 +33,7 @@ from isaaclab.markers import VisualizationMarkers
 from isaaclab.sim.spawners.from_files import GroundPlaneCfg, spawn_ground_plane
 from isaaclab.utils.math import quat_conjugate, quat_from_angle_axis, quat_mul, sample_uniform, saturate
 from isaaclab.sensors import Camera
+from isaaclab.utils.buffers import DelayBuffer
 from .camera_config import CAMERA_0, CAMERA_1, CAMERA_2, CAMERA_3
 from ard_tasks.utils.reward_logging import log_reward_components, reset_episode_log
 
@@ -69,10 +70,38 @@ class MasaHandOpenAIEnv(DirectRLEnv):
         # the real hand's robot config (robot-hand-control-stack export), for the joint limits below
         with open(self.cfg.sim_model_path) as f:
             sim_model = json.load(f)
-        # speed guard in _apply_action: the motor speed cap, applied per joint
+        # speed guard in _apply_action: the motor speed cap, applied per motor (cfg.motor_routing) or per joint
         self.motor_max_step = (
             math.radians(self.cfg.motor_max_velocity_deg_s) * self.physics_dt if self.cfg.limit_motor_speed else None
         )
+        # the real hand's tendon routing (model.json, from the stack's robot config): motor step =
+        # motor_routing @ joint step, one row per motor, columns in the actuated joint order
+        self.motor_routing = None
+        if self.cfg.motor_routing:
+            column = {self.hand.joint_names[i]: c for c, i in enumerate(self.actuated_dof_indices)}
+            rows = []
+            for finger in sim_model["fingers"]:
+                for gains in finger["routing_matrix"]:
+                    row = torch.zeros(len(self.actuated_dof_indices), device=self.device)
+                    for joint, gain in zip(finger["joints"], gains):
+                        row[column[joint]] = gain
+                    rows.append(row)
+            self.motor_routing = torch.stack(rows)
+        # target walk in _apply_action (the real hand's pid3 command slew), per physics step; None: off
+        self.target_walk_step = (
+            math.radians(self.cfg.joint_target_slew_deg_s) * self.physics_dt
+            if self.cfg.joint_target_slew_deg_s > 0
+            else None
+        )
+        # the real hand's dead time (cfg.action_delay_steps): the drives get hand_dof_targets this many physics
+        # steps late; None: off
+        self.target_delay = (
+            DelayBuffer(self.cfg.action_delay_steps[1], self.num_envs, self.device)
+            if self.cfg.action_delay_steps[1] > 0
+            else None
+        )
+        if self.target_delay is not None:
+            self._draw_target_delay(None)
 
         # joint limits: the real hand's robot config (model.json), which its controller clamps
         # targets to. The URDF, and so the USD, differ on ring_mcp1, little_mcp1, middle_mcp1 and
@@ -155,22 +184,52 @@ class MasaHandOpenAIEnv(DirectRLEnv):
             self.hand_dof_lower_limits[:, self.actuated_dof_indices],
             self.hand_dof_upper_limits[:, self.actuated_dof_indices],
         )
-        # Like the real hand's driver (robot_hand VelocityGuard): scale the whole target step
-        # down by one factor so no joint moves faster than the motor speed cap (measured on the
-        # real hand: each joint moves about as fast as its motor, so no tendon routing here).
-        # On in this task (cfg.limit_motor_speed is True).
-        if self.motor_max_step is not None:
-            step = self.cur_targets[:, self.actuated_dof_indices] - self.prev_targets[:, self.actuated_dof_indices]
-            overshoot = step.abs().amax(dim=-1) / self.motor_max_step
-            self.cur_targets[:, self.actuated_dof_indices] = (
-                self.prev_targets[:, self.actuated_dof_indices] + step / torch.clamp(overshoot, min=1.0).unsqueeze(-1)
+        # Without the target walk (runs before 2026-12-14): the motor speed guard acts on the
+        # policy's targets. On in this task (cfg.limit_motor_speed is True).
+        if self.motor_max_step is not None and self.target_walk_step is None:
+            self.cur_targets[:, self.actuated_dof_indices] = self._speed_guard(
+                self.prev_targets[:, self.actuated_dof_indices], self.cur_targets[:, self.actuated_dof_indices]
             )
 
         self.prev_targets[:, self.actuated_dof_indices] = self.cur_targets[:, self.actuated_dof_indices]
 
-        self.hand.set_joint_position_target(
-            self.cur_targets[:, self.actuated_dof_indices], joint_ids=self.actuated_dof_indices
-        )
+        # hand_dof_targets: what the joint drives get. With the target walk, the real hand's chain in its
+        # order: the control law (pid3) walks each joint's target toward the policy's target at most
+        # cfg.joint_target_slew_deg_s, then the driver's guard caps the motors.
+        if self.target_walk_step is None:
+            self.hand_dof_targets[:, self.actuated_dof_indices] = self.cur_targets[:, self.actuated_dof_indices]
+        else:
+            last = self.hand_dof_targets[:, self.actuated_dof_indices]
+            walked = last + torch.clamp(
+                self.cur_targets[:, self.actuated_dof_indices] - last, -self.target_walk_step, self.target_walk_step
+            )
+            if self.motor_max_step is not None:
+                walked = self._speed_guard(last, walked)
+            self.hand_dof_targets[:, self.actuated_dof_indices] = walked
+
+        drive_targets = self.hand_dof_targets[:, self.actuated_dof_indices]
+        if self.target_delay is not None:
+            drive_targets = self.target_delay.compute(drive_targets)
+        self.hand.set_joint_position_target(drive_targets, joint_ids=self.actuated_dof_indices)
+
+    def _draw_target_delay(self, env_ids: Sequence[int] | None):
+        """New dead time (physics steps, from cfg.action_delay_steps) for these envs, with an empty history:
+        until it fills, the drives get the newest target."""
+        n = self.num_envs if env_ids is None else len(env_ids)
+        lo, hi = self.cfg.action_delay_steps
+        self.target_delay.reset(env_ids)
+        self.target_delay.set_time_lag(torch.randint(lo, hi + 1, (n,), dtype=torch.int, device=self.device), env_ids)
+
+    def _speed_guard(self, last: torch.Tensor, new: torch.Tensor) -> torch.Tensor:
+        """Like the real hand's driver (robot_hand VelocityGuard): scale the whole target step from `last`
+        to `new` down by one factor so no motor moves faster than the motor speed cap. With
+        cfg.motor_routing the motor steps come from the tendon routing (a shared extensor moves by the
+        sum of its joints' steps, so a whole-finger curl gets 300 / 3 = 100 deg/s per joint); without
+        it each joint counts as its own motor."""
+        step = new - last
+        motor_step = step if self.motor_routing is None else step @ self.motor_routing.T
+        overshoot = motor_step.abs().amax(dim=-1) / self.motor_max_step
+        return last + step / torch.clamp(overshoot, min=1.0).unsqueeze(-1)
 
     def _get_observations(self) -> dict:
         return {"policy": self.compute_reduced_observations(), "critic": self.compute_full_state()}
@@ -355,6 +414,8 @@ class MasaHandOpenAIEnv(DirectRLEnv):
         self.prev_targets[env_ids] = dof_pos
         self.cur_targets[env_ids] = dof_pos
         self.hand_dof_targets[env_ids] = dof_pos
+        if self.target_delay is not None:
+            self._draw_target_delay(env_ids)
 
         self.hand.set_joint_position_target(dof_pos, env_ids=env_ids)
         self.hand.write_joint_state_to_sim(dof_pos, dof_vel, env_ids=env_ids)

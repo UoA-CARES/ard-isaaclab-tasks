@@ -22,7 +22,6 @@ from ard_tasks.utils.events import randomize_rigid_body_material_cached
 
 from ..masa_hand.hand_v2_left_config import (
     HAND_V2_LEFT_CONFIG,
-    HAND_V2_LEFT_MOTOR_MAX_VELOCITY_DEG_S,
     HAND_V2_LEFT_SIM_MODEL_PATH,
 )
 
@@ -83,7 +82,8 @@ class EventCfg:
         params={
             "asset_cfg": SceneEntityCfg("robot", joint_names=".*"),
             "stiffness_distribution_params": (0.75, 3.0),
-            "damping_distribution_params": (0.3, 3.0),
+            # (0.3, 3.0) before 2026-12-15; narrower with the dead time, so the sim is never much slower than the real hand
+            "damping_distribution_params": (0.5, 2.0),
             "operation": "scale",
             "distribution": "log_uniform",
         },
@@ -167,14 +167,32 @@ class MasaHandOpenAIEnvCfg(DirectRLEnvCfg):
         ),
     )
     # robot: arm level, palm tilted 20 deg with the fingertips down, like the real hand's setup
-    robot_cfg: ArticulationCfg = HAND_V2_LEFT_CONFIG
+    # joint damping 0.02 (hand_v2_left_config: 0.1, as the runs before 2026-12-15): the sim joint then follows a
+    # moving target only damping / stiffness = 20 ms behind, like the real joint once it moves; the real hand's
+    # wait is the dead time below (action_delay_steps). Measured: scripts/sim_stream/sim_follow_test.py.
+    robot_cfg: ArticulationCfg = HAND_V2_LEFT_CONFIG.replace(
+        actuators={"fingers": HAND_V2_LEFT_CONFIG.actuators["fingers"].replace(damping=0.02)}
+    )
     # real hand's joint limits (robot-hand-control-stack export)
     sim_model_path: str = HAND_V2_LEFT_SIM_MODEL_PATH
-    # the real hand's motor speed limit (HAND_V2_LEFT_MOTOR_MAX_VELOCITY_DEG_S, measured), applied per
-    # joint, see MasaHandOpenAIEnv._apply_action. The cap can be overridden on train.py
-    # (`env.motor_max_velocity_deg_s=240.0`).
+    # the real hand's motor speed limit: the driver's cap, XC330 max_velocity_deg_s in the robot's stack
+    # config (300 since 2026-12; the runs before 2026-12-14 used 240), see MasaHandOpenAIEnv._apply_action.
+    # The cap can be overridden on train.py (`env.motor_max_velocity_deg_s=240.0`).
     limit_motor_speed: bool = True
-    motor_max_velocity_deg_s: float = HAND_V2_LEFT_MOTOR_MAX_VELOCITY_DEG_S
+    motor_max_velocity_deg_s: float = 300.0
+    # apply the cap per motor through the real hand's tendon routing (model.json routing_matrix),
+    # like the driver's VelocityGuard. False: per joint, as in the runs before 2026-12-14
+    # (`env.motor_routing=false`).
+    motor_routing: bool = True
+    # like the real hand's control law (pid3 command_slew_deg_s on the robot): each joint's target walks
+    # toward the policy's target at most this fast (deg/s), before the motor guard. 0: off, the guard then
+    # acts on the policy's targets, as in the runs before 2026-12-14 (`env.joint_target_slew_deg_s=0`).
+    joint_target_slew_deg_s: float = 100.0
+    # the real hand's dead time (it waits ~80-100 ms, then follows): the joint drives get the targets (after the
+    # walk and the guard) this many physics steps (1/60 s) late, drawn per env at every reset from [min, max].
+    # 3-5 steps: 50-83 ms, so with the 20 ms of the drives' damping 80-112 ms in all, as the real index (65-80 ms) and
+    # little (85-135 ms) in follow_test 2026-12-14_17-51-51. (0, 0): off, as in the runs before 2026-12-15.
+    action_delay_steps: tuple[int, int] = (3, 5)
     actuated_joint_names = [
         "palm_abd_add",
         "index_mcp1",

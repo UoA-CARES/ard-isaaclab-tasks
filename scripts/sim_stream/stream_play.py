@@ -96,9 +96,10 @@ import threading  # noqa: E402
 import time  # noqa: E402
 
 from isaaclab.app import AppLauncher  # noqa: E402
+from run_settings import lag_hydra_args, run_lag_settings  # noqa: E402
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-DEFAULT_CHECKPOINT = "/home/lee/code/simulation_improving/ard-isaaclab-tasks/outputs/masa_oai_v240_repose_cube_masa_openai_ff_direct_seed_42_261110220407_d570/output/logs/rl_games/masa_hand_openai_ff/2026-11-10_09-04-23/nn/masa_hand_openai_ff.pth"
+DEFAULT_CHECKPOINT = "/home/lee/code/simulation_improving/ard-isaaclab-tasks/outputs/masa_oai_pads_v240_local_seed42_2026-12-10/output/logs/rl_games/masa_hand_openai_ff/2026-12-10_23-00-26/nn/masa_hand_openai_ff.pth"
 OUT_DIR = os.path.join(REPO, "outputs", "sim_stream")
 JOINTS_STALE_S = 0.15  # the stack sends joint states at about 60 Hz
 LAW_STALE_S = 0.5  # the controller publishes its state every tick
@@ -110,7 +111,7 @@ VIDEO_FPS = 30  # --video: frames per second of the mp4 (the sim layer changes o
 TF_SAMPLES = 60  # --video: tracker poses of hand_root averaged for the camera pose (1 s)
 
 parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-parser.add_argument("--checkpoint", default=DEFAULT_CHECKPOINT, help="rl_games checkpoint (.pth); default: the v320 run")
+parser.add_argument("--checkpoint", default=DEFAULT_CHECKPOINT, help="rl_games checkpoint (.pth); default: the pads v240 run")
 parser.add_argument("--task", default="Isaac-ARD-Repose-Cube-Masa-OpenAI-FF-Direct-v0")
 parser.add_argument("--agent", default="rl_games_cfg_entry_point")
 parser.add_argument("--send", action="store_true", help="send targets to the real hand (default: dry run)")
@@ -152,6 +153,18 @@ args.max_speed = run_cap if args.max_speed is None else args.max_speed
 # the env as the run was trained: its motor cap (unless given on the command line)
 if not any(a.startswith("env.motor_max_velocity_deg_s=") for a in hydra_args):
     hydra_args.append(f"env.motor_max_velocity_deg_s={run_cap}")
+# runs before 2026-12-14 have no motor_routing: their cap was per joint
+routing = re.search(r"^motor_routing:\s*(\S+)\s*$", recorded, re.M)
+if not any(a.startswith("env.motor_routing=") for a in hydra_args):
+    hydra_args.append(f"env.motor_routing={'true' if routing and routing.group(1) == 'true' else 'false'}")
+# runs before 2026-12-14 have no joint_target_slew_deg_s: no target walk
+slew = re.search(r"^joint_target_slew_deg_s:\s*(\S+)\s*$", recorded, re.M)
+if not any(a.startswith("env.joint_target_slew_deg_s=") for a in hydra_args):
+    hydra_args.append(f"env.joint_target_slew_deg_s={slew.group(1) if slew else 0}")
+# runs before 2026-12-15: no dead time, joint damping 0.1 randomized x0.3-3 (see run_settings.py)
+for key, value in lag_hydra_args(run_lag_settings(recorded)).items():
+    if not any(a.startswith(f"env.{key}=") for a in hydra_args):
+        hydra_args.append(f"env.{key}={value}")
 sys.argv = [sys.argv[0]] + hydra_args
 app_launcher = AppLauncher(args)
 simulation_app = app_launcher.app

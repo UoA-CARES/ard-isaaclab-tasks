@@ -4,7 +4,8 @@ Needs torch and rl_games, not Isaac Sim:
 
     /home/lee/anaconda3/envs/env_isaaclab/bin/python scripts/real_deploy/export_policy.py
 
-Without arguments it exports the best checkpoint of every outputs/masa_oai_v* run. The settings
+Without arguments it exports the best checkpoint of every outputs/masa_oai_pads_* run, named by the
+label in the folder name (masa_oai_pads_walk100_local_seed42_2026-12-14 -> walk100.pt). The settings
 come from each run's own recorded config (.hydra/config.yaml), not from the current code.
 
 Another RL algorithm or library needs one more loader like load_rl_games: it returns a torch module,
@@ -19,6 +20,7 @@ import copy
 import glob
 import json
 import os
+import re
 import time
 
 import torch
@@ -76,6 +78,8 @@ def task_settings(env):
         "decimation": env["decimation"],
         "act_moving_average": env["act_moving_average"],
         "motor_max_velocity_deg_s": env["motor_max_velocity_deg_s"],
+        # runs before 2026-12-14 have no target walk: their speed cap acts on the policy's targets
+        "joint_target_slew_deg_s": env.get("joint_target_slew_deg_s", 0.0),
         "success_tolerance": env["success_tolerance"]/2,
         "root_pos": init["pos"],
         "root_quat": init["rot"],
@@ -143,7 +147,7 @@ def load_rl_games(run_dir, agent, obs_dim):
             f"rl_games {agent['algo']['name']}, epoch {ckpt['epoch']}, {os.path.relpath(path, REPO)}")
 
 
-def export(run_dir):
+def export(run_dir, name=None):
     with open(only(os.path.join(run_dir, "output/outputs/*/*/.hydra/config.yaml"))) as f:
         cfg = yaml.safe_load(f)
     meta = task_settings(cfg["env"])
@@ -153,12 +157,25 @@ def export(run_dir):
     module, source = load_rl_games(run_dir, cfg["agent"]["params"], meta["obs_dim"])
     meta["source"] = source
     meta["run"] = os.path.basename(run_dir)
-    save_policy(f"v{meta['motor_max_velocity_deg_s']:g}", module, meta)
+    save_policy(name or f"v{meta['motor_max_velocity_deg_s']:g}", module, meta)
+
+
+def run_name(run_dir, labels):
+    """masa_oai_pads_<label>_local_seed42_<date> -> <label>, or <label>_<date> if two runs share the label."""
+    m = re.match(r"masa_oai_pads_(.+)_local_seed\d+_(.+)$", os.path.basename(run_dir))
+    if not m:
+        return None  # not this naming: v<speed> as before
+    return m.group(1) if labels.count(m.group(1)) == 1 else f"{m.group(1)}_{m.group(2)}"
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("runs", nargs="*", help="run folders (default: outputs/masa_oai_v*)")
+    parser.add_argument("runs", nargs="*", help="run folders (default: outputs/masa_oai_pads_*)")
     args = parser.parse_args()
-    for run in args.runs or sorted(glob.glob(os.path.join(REPO, "outputs", "masa_oai_v*"))):
-        export(os.path.abspath(run))
+    runs = [os.path.abspath(r) for r in args.runs or sorted(glob.glob(os.path.join(REPO, "outputs", "masa_oai_pads_*")))]
+    labels = [m.group(1) for r in runs if (m := re.match(r"masa_oai_pads_(.+)_local_seed\d+_", os.path.basename(r)))]
+    for run in runs:
+        try:  # one bad folder (no run inside, no speed cap) must not stop the others
+            export(run, run_name(run, labels))
+        except (FileNotFoundError, ValueError) as e:
+            print(f"skipped {os.path.relpath(run, REPO)}: {e}")
