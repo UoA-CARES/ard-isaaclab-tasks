@@ -1,4 +1,4 @@
-"""Run a trained MASA OpenAI policy outside Isaac Sim.
+"""Run a trained MASA hand policy outside Isaac Sim.
 
 Everything that must match the simulation is in this file:
 

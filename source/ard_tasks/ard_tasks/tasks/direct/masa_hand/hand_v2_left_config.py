@@ -43,7 +43,7 @@ HAND_V2_LEFT_MOTOR_MAX_VELOCITY_DEG_S = 240.0
 """Motor speed cap (deg/s), measured on the real hand (2026-10-13); the XC330 hardware maximum is 316.
 The stack's driver still caps commands at 240 (XC330.yaml), so the real hand moves at the lower of the two.
 The env applies it per joint: on the real hand each joint moves about as fast as its motor.
-Used only when ``MasaHandEnvCfg.limit_motor_speed`` is True (off by default, on in the OpenAI variant)."""
+Used only when ``MasaHandEnvCfg.limit_motor_speed`` is True (the default)."""
 
 HAND_V2_LEFT_CONFIG = ArticulationCfg(
     prim_path="/World/envs/env_.*/Robot",

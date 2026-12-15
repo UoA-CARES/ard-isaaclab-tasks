@@ -3,14 +3,14 @@
 #
 # SPDX-License-Identifier: BSD-3-Clause
 
-"""State-based MASA Hand cube-repose environment.
+"""MASA Hand cube-repose environment (reduced policy observations, full-state critic).
 
-The MASA hand version of ``Isaac-ARD-Repose-Cube-Shadow-Direct-v0``. The env
-machinery is the Shadow Hand task's (``shadow_hand_env.py``) with three additions: the
-real hand's joint limits (``model.json``), a reset that keeps the sideways joints at the
-default pose, and an optional target speed limit like the real hand's driver (off by
-default, see ``_apply_action``). The robot, joint and fingertip names, and scene layout
-differ too (see ``masa_hand_env_cfg.py``). All env machinery is defined here so this single file
+Started from IsaacLab's Shadow Hand OpenAI task. The env machinery is the Shadow Hand
+task's (``shadow_hand_env.py``) with three additions: the real hand's joint limits
+(``model.json``), a reset that keeps the sideways joints at the default pose, and a target
+speed limit like the real hand's driver (on in this task, see ``_apply_action``). The robot,
+joint and fingertip names, and scene layout differ too (see ``masa_hand_env_cfg.py``).
+All env machinery is defined here so this single file
 is the complete environment and the ARD reward edit target: ``compute_reward`` is
 the only method ARD rewrites (see ``ard_meta.yaml``); it returns the total reward
 plus a dict of its named components, which ``_get_rewards`` logs to TensorBoard.
@@ -33,6 +33,7 @@ from isaaclab.markers import VisualizationMarkers
 from isaaclab.sim.spawners.from_files import GroundPlaneCfg, spawn_ground_plane
 from isaaclab.utils.math import quat_conjugate, quat_from_angle_axis, quat_mul, sample_uniform, saturate
 from isaaclab.sensors import Camera
+from isaaclab.utils.buffers import DelayBuffer
 from .camera_config import CAMERA_0, CAMERA_1, CAMERA_2, CAMERA_3
 from ard_tasks.utils.reward_logging import log_reward_components, reset_episode_log
 
@@ -69,10 +70,38 @@ class MasaHandEnv(DirectRLEnv):
         # the real hand's robot config (robot-hand-control-stack export), for the joint limits below
         with open(self.cfg.sim_model_path) as f:
             sim_model = json.load(f)
-        # speed guard in _apply_action: the motor speed cap, applied per joint
+        # speed guard in _apply_action: the motor speed cap, applied per motor (cfg.motor_routing) or per joint
         self.motor_max_step = (
             math.radians(self.cfg.motor_max_velocity_deg_s) * self.physics_dt if self.cfg.limit_motor_speed else None
         )
+        # the real hand's tendon routing (model.json, from the stack's robot config): motor step =
+        # motor_routing @ joint step, one row per motor, columns in the actuated joint order
+        self.motor_routing = None
+        if self.cfg.motor_routing:
+            column = {self.hand.joint_names[i]: c for c, i in enumerate(self.actuated_dof_indices)}
+            rows = []
+            for finger in sim_model["fingers"]:
+                for gains in finger["routing_matrix"]:
+                    row = torch.zeros(len(self.actuated_dof_indices), device=self.device)
+                    for joint, gain in zip(finger["joints"], gains):
+                        row[column[joint]] = gain
+                    rows.append(row)
+            self.motor_routing = torch.stack(rows)
+        # target walk in _apply_action (the real hand's pid3 command slew), per physics step; None: off
+        self.target_walk_step = (
+            math.radians(self.cfg.joint_target_slew_deg_s) * self.physics_dt
+            if self.cfg.joint_target_slew_deg_s > 0
+            else None
+        )
+        # the real hand's dead time (cfg.action_delay_steps): the drives get hand_dof_targets this many physics
+        # steps late; None: off
+        self.target_delay = (
+            DelayBuffer(self.cfg.action_delay_steps[1], self.num_envs, self.device)
+            if self.cfg.action_delay_steps[1] > 0
+            else None
+        )
+        if self.target_delay is not None:
+            self._draw_target_delay(None)
 
         # joint limits: the real hand's robot config (model.json), which its controller clamps
         # targets to. The URDF, and so the USD, differ on ring_mcp1, little_mcp1, middle_mcp1 and
@@ -83,6 +112,8 @@ class MasaHandEnv(DirectRLEnv):
                 joint["limits_rad"], device=self.device
             )
         self.hand.write_joint_position_limit_to_sim(joint_pos_limits)
+        # also the defaults: joint-limit randomization (OpenAI EventCfg) starts from them at every reset
+        self.hand.data.default_joint_pos_limits[:] = joint_pos_limits
         self.hand_dof_lower_limits = joint_pos_limits[..., 0]
         self.hand_dof_upper_limits = joint_pos_limits[..., 1]
 
@@ -90,7 +121,7 @@ class MasaHandEnv(DirectRLEnv):
         self.reset_goal_buf = torch.zeros(self.num_envs, dtype=torch.bool, device=self.device)
         # used to compare object position
         self.in_hand_pos = self.object.data.default_root_state[:, 0:3].clone()
-        self.in_hand_pos[:, 2] -= 0.04
+        self.in_hand_pos[:, 2] = 0.00386
         # default goal positions
         self.goal_rot = torch.zeros((self.num_envs, 4), dtype=torch.float, device=self.device)
         self.goal_rot[:, 0] = 1.0
@@ -102,6 +133,9 @@ class MasaHandEnv(DirectRLEnv):
         # track successes
         self.successes = torch.zeros(self.num_envs, dtype=torch.float, device=self.device)
         self.consecutive_successes = torch.zeros(1, dtype=torch.float, device=self.device)
+        # steps in a row with the object within `success_tolerance`; success after `success_hold_steps`
+        self.hold_steps = torch.zeros(self.num_envs, dtype=torch.long, device=self.device)
+        self.success_hold_steps = max(1, round(self.cfg.success_hold_time_s / self.step_dt))
 
         # unit tensors
         self.x_unit_tensor = torch.tensor([1, 0, 0], dtype=torch.float, device=self.device).repeat((self.num_envs, 1))
@@ -153,25 +187,55 @@ class MasaHandEnv(DirectRLEnv):
             self.hand_dof_lower_limits[:, self.actuated_dof_indices],
             self.hand_dof_upper_limits[:, self.actuated_dof_indices],
         )
-        # Like the real hand's driver (robot_hand VelocityGuard): scale the whole target step
-        # down by one factor so no joint moves faster than the motor speed cap (measured on the
-        # real hand: each joint moves about as fast as its motor, so no tendon routing here).
-        # Off by default (cfg.limit_motor_speed is False), like the Shadow Hand task.
-        if self.motor_max_step is not None:
-            step = self.cur_targets[:, self.actuated_dof_indices] - self.prev_targets[:, self.actuated_dof_indices]
-            overshoot = step.abs().amax(dim=-1) / self.motor_max_step
-            self.cur_targets[:, self.actuated_dof_indices] = (
-                self.prev_targets[:, self.actuated_dof_indices] + step / torch.clamp(overshoot, min=1.0).unsqueeze(-1)
+        # Without the target walk (runs before 2026-12-14): the motor speed guard acts on the
+        # policy's targets. On in this task (cfg.limit_motor_speed is True).
+        if self.motor_max_step is not None and self.target_walk_step is None:
+            self.cur_targets[:, self.actuated_dof_indices] = self._speed_guard(
+                self.prev_targets[:, self.actuated_dof_indices], self.cur_targets[:, self.actuated_dof_indices]
             )
 
         self.prev_targets[:, self.actuated_dof_indices] = self.cur_targets[:, self.actuated_dof_indices]
 
-        self.hand.set_joint_position_target(
-            self.cur_targets[:, self.actuated_dof_indices], joint_ids=self.actuated_dof_indices
-        )
+        # hand_dof_targets: what the joint drives get. With the target walk, the real hand's chain in its
+        # order: the control law (pid3) walks each joint's target toward the policy's target at most
+        # cfg.joint_target_slew_deg_s, then the driver's guard caps the motors.
+        if self.target_walk_step is None:
+            self.hand_dof_targets[:, self.actuated_dof_indices] = self.cur_targets[:, self.actuated_dof_indices]
+        else:
+            last = self.hand_dof_targets[:, self.actuated_dof_indices]
+            walked = last + torch.clamp(
+                self.cur_targets[:, self.actuated_dof_indices] - last, -self.target_walk_step, self.target_walk_step
+            )
+            if self.motor_max_step is not None:
+                walked = self._speed_guard(last, walked)
+            self.hand_dof_targets[:, self.actuated_dof_indices] = walked
+
+        drive_targets = self.hand_dof_targets[:, self.actuated_dof_indices]
+        if self.target_delay is not None:
+            drive_targets = self.target_delay.compute(drive_targets)
+        self.hand.set_joint_position_target(drive_targets, joint_ids=self.actuated_dof_indices)
+
+    def _draw_target_delay(self, env_ids: Sequence[int] | None):
+        """New dead time (physics steps, from cfg.action_delay_steps) for these envs, with an empty history:
+        until it fills, the drives get the newest target."""
+        n = self.num_envs if env_ids is None else len(env_ids)
+        lo, hi = self.cfg.action_delay_steps
+        self.target_delay.reset(env_ids)
+        self.target_delay.set_time_lag(torch.randint(lo, hi + 1, (n,), dtype=torch.int, device=self.device), env_ids)
+
+    def _speed_guard(self, last: torch.Tensor, new: torch.Tensor) -> torch.Tensor:
+        """Like the real hand's driver (robot_hand VelocityGuard): scale the whole target step from `last`
+        to `new` down by one factor so no motor moves faster than the motor speed cap. With
+        cfg.motor_routing the motor steps come from the tendon routing (a shared extensor moves by the
+        sum of its joints' steps, so a whole-finger curl gets 300 / 3 = 100 deg/s per joint); without
+        it each joint counts as its own motor."""
+        step = new - last
+        motor_step = step if self.motor_routing is None else step @ self.motor_routing.T
+        overshoot = motor_step.abs().amax(dim=-1) / self.motor_max_step
+        return last + step / torch.clamp(overshoot, min=1.0).unsqueeze(-1)
 
     def _get_observations(self) -> dict:
-        return {"policy": self.compute_full_observations()}
+        return {"policy": self.compute_reduced_observations(), "critic": self.compute_full_state()}
 
     def _get_rewards(self) -> torch.Tensor:
         """Framework hook. NOT an ARD edit target — ``compute_reward`` below is.
@@ -200,13 +264,13 @@ class MasaHandEnv(DirectRLEnv):
         The fixed evaluation metric (`fitness_function`) is logged from
         `_get_dones`, outside this method, and must not be touched here.
         """
-        # reward scales (Shadow Hand direct values)
+        # reward scales (Shadow Hand OpenAI values)
         dist_reward_scale = -10.0
         rot_reward_scale = 1.0
         rot_eps = 0.1
         action_penalty_scale = -0.0002
         reach_goal_bonus = 250
-        fall_penalty = 0
+        fall_penalty = -50
 
         dist_rew = self.goal_dist * dist_reward_scale
         rot_rew = 1.0 / (torch.abs(self.rot_dist) + rot_eps) * rot_reward_scale
@@ -244,13 +308,18 @@ class MasaHandEnv(DirectRLEnv):
         self.goal_dist = torch.norm(self.object_pos - self.in_hand_pos, p=2, dim=-1)
         self.rot_dist = rotation_distance(self.object_rot, self.goal_rot)
 
+        # hold check: object orientation within `success_tolerance` for `success_hold_steps` in a row
+        in_tolerance = torch.abs(self.rot_dist) <= self.cfg.success_tolerance
+        self.hold_steps = torch.where(in_tolerance, self.hold_steps + 1, torch.zeros_like(self.hold_steps))
+        self.goal_held = self.hold_steps >= self.success_hold_steps
+
         # reset when cube has fallen
         out_of_reach = self.goal_dist >= self.cfg.fall_dist
 
         if self.cfg.max_consecutive_success > 0:
             # Reset progress (episode length buf) on goal envs if max_consecutive_success > 0
             self.episode_length_buf = torch.where(
-                torch.abs(self.rot_dist) <= self.cfg.success_tolerance,
+                self.goal_held,
                 torch.zeros_like(self.episode_length_buf),
                 self.episode_length_buf,
             )
@@ -274,9 +343,9 @@ class MasaHandEnv(DirectRLEnv):
         tensor, so the goal-pose reset below (which zeroes ``self.reset_goal_buf``)
         does not clear the flags the reward still needs to read.
         """
-        # Envs whose object orientation reached the goal this step.
+        # Envs whose object orientation was held at the goal long enough, this step.
         self.goal_resets = torch.where(
-            torch.abs(self.rot_dist) <= self.cfg.success_tolerance,
+            self.goal_held,
             torch.ones_like(self.reset_goal_buf),
             self.reset_goal_buf,
         )
@@ -319,9 +388,10 @@ class MasaHandEnv(DirectRLEnv):
         # reset object
         object_default_state = self.object.data.default_root_state.clone()[env_ids]
         pos_noise = sample_uniform(-1.0, 1.0, (len(env_ids), 3), device=self.device)
+        pos_noise = pos_noise * torch.tensor(self.cfg.reset_position_noise, device=self.device)
         # global object positions
         object_default_state[:, 0:3] = (
-            object_default_state[:, 0:3] + self.cfg.reset_position_noise * pos_noise + self.scene.env_origins[env_ids]
+            object_default_state[:, 0:3] + pos_noise + self.scene.env_origins[env_ids]
         )
 
         rot_noise = sample_uniform(-1.0, 1.0, (len(env_ids), 2), device=self.device)  # noise for X and Y rotation
@@ -352,6 +422,8 @@ class MasaHandEnv(DirectRLEnv):
         self.prev_targets[env_ids] = dof_pos
         self.cur_targets[env_ids] = dof_pos
         self.hand_dof_targets[env_ids] = dof_pos
+        if self.target_delay is not None:
+            self._draw_target_delay(env_ids)
 
         self.hand.set_joint_position_target(dof_pos, env_ids=env_ids)
         self.hand.write_joint_state_to_sim(dof_pos, dof_vel, env_ids=env_ids)
@@ -372,6 +444,7 @@ class MasaHandEnv(DirectRLEnv):
         self.goal_markers.visualize(goal_pos, self.goal_rot)
 
         self.reset_goal_buf[env_ids] = 0
+        self.hold_steps[env_ids] = 0
 
     def _compute_intermediate_values(self):
         # data for hand
@@ -392,8 +465,26 @@ class MasaHandEnv(DirectRLEnv):
         self.object_linvel = self.object.data.root_lin_vel_w
         self.object_angvel = self.object.data.root_ang_vel_w
 
-    def compute_full_observations(self):
+    def compute_reduced_observations(self):
+        # Per https://arxiv.org/pdf/1808.00177.pdf Table 2
+        #   Fingertip positions
+        #   Object Position, but not orientation
+        #   Relative target orientation
         obs = torch.cat(
+            (
+                self.fingertip_pos.view(self.num_envs, self.num_fingertips * 3),
+                self.object_pos,
+                quat_mul(self.object_rot, quat_conjugate(self.goal_rot)),
+                self.actions,
+            ),
+            dim=-1,
+        )
+
+        return obs
+
+
+    def compute_full_state(self):
+        states = torch.cat(
             (
                 # hand
                 unscale(self.hand_dof_pos, self.hand_dof_lower_limits, self.hand_dof_upper_limits),
@@ -416,7 +507,7 @@ class MasaHandEnv(DirectRLEnv):
             ),
             dim=-1,
         )
-        return obs
+        return states
 
     def render(self):
         """

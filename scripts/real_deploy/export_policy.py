@@ -31,7 +31,7 @@ from policy_core import POLICY_DIR, REPO, trained_in_hand_root
 MODEL_JSON = os.path.join(
     REPO, "source/ard_tasks/ard_tasks/tasks/direct/masa_hand/assets/hand_v2_left/model.json"
 )
-CHECKPOINT = "output/logs/rl_games/*/*/nn/masa_hand_openai_ff.pth"  # rl_games' best checkpoint
+CHECKPOINT = "output/logs/rl_games/*/*/nn/masa_hand*_ff.pth"  # rl_games' best checkpoint (masa_hand_openai_ff in runs before the 2026-12-15 rename)
 
 # The order PhysX gives the joints and the fingertip links: level by level from the palm, not finger
 # by finger. The env sorts by these indices, so the order in its config file does not matter.

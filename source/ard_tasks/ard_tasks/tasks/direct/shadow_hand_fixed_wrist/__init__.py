@@ -10,7 +10,7 @@ IsaacLab's ``Isaac-Repose-Cube-Shadow-OpenAI-FF/LSTM-Direct-v0`` (same env code,
 randomization and agent configs), changed only where the MASA hand differs: the MASA hand
 has no wrist, so the two wrist joints are locked and left out of the actions, and its
 measured motor speed cap is applied to every actuated joint. For a fair comparison with
-``Isaac-ARD-Repose-Cube-Masa-OpenAI-FF/LSTM-Direct-v0``.
+``Isaac-ARD-Repose-Cube-Masa-FF/LSTM-Direct-v0``.
 """
 
 import gymnasium as gym
