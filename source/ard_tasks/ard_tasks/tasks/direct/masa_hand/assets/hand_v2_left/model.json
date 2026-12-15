@@ -16,11 +16,11 @@
       "finger": "palm",
       "limits_deg": [
         0.0,
-        45.0
+        30.0
       ],
       "limits_rad": [
         0.0,
-        0.7853981633974483
+        0.5235987755982988
       ],
       "home_deg": 0.0,
       "calib_anchor": "min",

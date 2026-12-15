@@ -4,9 +4,12 @@
 # SPDX-License-Identifier: BSD-3-Clause
 
 
+import isaaclab.envs.mdp as mdp
 import isaaclab.sim as sim_utils
 from isaaclab.assets import ArticulationCfg, RigidObjectCfg
 from isaaclab.envs import DirectRLEnvCfg
+from isaaclab.managers import EventTermCfg as EventTerm
+from isaaclab.managers import SceneEntityCfg
 from isaaclab.markers import VisualizationMarkersCfg
 from isaaclab.scene import InteractiveSceneCfg
 from isaaclab.sim import PhysxCfg, SimulationCfg
@@ -14,11 +17,63 @@ from isaaclab.sim.spawners.materials.physics_materials_cfg import RigidBodyMater
 from isaaclab.utils import configclass
 from isaaclab.utils.assets import ISAAC_NUCLEUS_DIR
 
+from ard_tasks.utils.events import randomize_rigid_body_material_cached
+
 from .hand_v2_left_config import (
     HAND_V2_LEFT_CONFIG,
     HAND_V2_LEFT_MOTOR_MAX_VELOCITY_DEG_S,
     HAND_V2_LEFT_SIM_MODEL_PATH,
 )
+
+
+@configclass
+class EventCfg:
+    """Hand friction by material, like the real hand and the OpenAI variant: rubber-like pads on the
+    palm and phalanges, smooth 3D-printed plastic everywhere else.
+
+    Restitution stays 0, this task's value before friction was added. The OpenAI variant uses 1, from Shadow.
+    """
+
+    # The USD sets no contact offset, so PhysX uses 2 * g * dt^2, while neighbouring fingers are
+    # 2.1 mm apart. Fixed to Shadow's value, as in the OpenAI variant. Set here because
+    # spawn.collision_props skips instanced colliders.
+    robot_contact_offset = EventTerm(
+        func=mdp.randomize_rigid_body_collider_offsets,
+        mode="startup",
+        params={
+            "asset_cfg": SceneEntityCfg("robot"),
+            "contact_offset_distribution_params": (0.002, 0.002),
+        },
+    )
+
+    # Friction ranges are estimates until measured on the real hand (slide angle: static = tan(angle)).
+    # PhysX averages the two materials in a contact, so hand-cube friction = (hand + cube) / 2.
+    robot_rubber_material = EventTerm(
+        func=randomize_rigid_body_material_cached,
+        mode="reset",
+        min_step_count_between_reset=720,
+        params={
+            "asset_cfg": SceneEntityCfg("robot", body_names=["palm_.*", ".*_(pp|ip|dp)"]),
+            "static_friction_range": (1.0, 1.5),
+            "dynamic_friction_range": (0.8, 1.2),
+            "restitution_range": (0.0, 0.0),
+            "num_buckets": 250,
+            "make_consistent": True,
+        },
+    )
+    robot_plastic_material = EventTerm(
+        func=randomize_rigid_body_material_cached,
+        mode="reset",
+        min_step_count_between_reset=720,
+        params={
+            "asset_cfg": SceneEntityCfg("robot", body_names=[".*_mcp", "arm_.*"]),
+            "static_friction_range": (0.25, 0.45),
+            "dynamic_friction_range": (0.2, 0.35),
+            "restitution_range": (0.0, 0.0),
+            "num_buckets": 250,
+            "make_consistent": True,
+        },
+    )
 
 
 @configclass
@@ -42,7 +97,7 @@ class MasaHandEnvCfg(DirectRLEnvCfg):
             bounce_threshold_velocity=0.2,
         ),
     )
-    # robot
+    # robot: arm level, palm tilted 20 deg with the fingertips down, same as the OpenAI variant
     robot_cfg: ArticulationCfg = HAND_V2_LEFT_CONFIG
     # real hand's joint limits (robot-hand-control-stack export)
     sim_model_path: str = HAND_V2_LEFT_SIM_MODEL_PATH
@@ -83,11 +138,13 @@ class MasaHandEnvCfg(DirectRLEnvCfg):
         "thumb_dp",
     ]
 
-    # in-hand object
+    # in-hand object: the real cube, 5 cm and 48 g. DexCube is 6 cm, so it is scaled by 5/6
+    # (collision and visual together); the mass replaces the asset's own 0.216 kg.
     object_cfg: RigidObjectCfg = RigidObjectCfg(
         prim_path="/World/envs/env_.*/object",
         spawn=sim_utils.UsdFileCfg(
             usd_path=f"{ISAAC_NUCLEUS_DIR}/Props/Blocks/DexCube/dex_cube_instanceable.usd",
+            scale=(0.05 / 0.06,) * 3,
             rigid_props=sim_utils.RigidBodyPropertiesCfg(
                 kinematic_enabled=False,
                 disable_gravity=False,
@@ -98,18 +155,19 @@ class MasaHandEnvCfg(DirectRLEnvCfg):
                 stabilization_threshold=0.0025,
                 max_depenetration_velocity=1000.0,
             ),
-            mass_props=sim_utils.MassPropertiesCfg(density=567.0),
+            mass_props=sim_utils.MassPropertiesCfg(mass=0.048),
             semantic_tags=[("class", "cube")],
         ),
-        init_state=RigidObjectCfg.InitialStateCfg(pos=(0.0, -0.39, 0.6), rot=(1.0, 0.0, 0.0, 0.0)),
+        # over the fingers, measured from the STag marker (the env frame's origin, see HAND_V2_LEFT_CONFIG)
+        init_state=RigidObjectCfg.InitialStateCfg(pos=(0.0011, 0.19462, 0.04386), rot=(1.0, 0.0, 0.0, 0.0)),
     )
-    # goal object
+    # goal object (same size as the in-hand object)
     goal_object_cfg: VisualizationMarkersCfg = VisualizationMarkersCfg(
         prim_path="/Visuals/goal_marker",
         markers={
             "goal": sim_utils.UsdFileCfg(
                 usd_path=f"{ISAAC_NUCLEUS_DIR}/Props/Blocks/DexCube/dex_cube_instanceable.usd",
-                scale=(1.0, 1.0, 1.0),
+                scale=(0.05 / 0.06,) * 3,
             )
         },
     )
@@ -139,3 +197,6 @@ class MasaHandEnvCfg(DirectRLEnvCfg):
     success_tolerance = 0.1
     max_consecutive_success = 0
     av_factor = 0.1
+
+    # domain randomization config
+    events: EventCfg = EventCfg()

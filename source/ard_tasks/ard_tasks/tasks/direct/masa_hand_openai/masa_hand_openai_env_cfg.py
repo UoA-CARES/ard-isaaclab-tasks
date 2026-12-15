@@ -22,7 +22,6 @@ from ard_tasks.utils.events import randomize_rigid_body_material_cached
 
 from ..masa_hand.hand_v2_left_config import (
     HAND_V2_LEFT_CONFIG,
-    HAND_V2_LEFT_MOTOR_MAX_VELOCITY_DEG_S,
     HAND_V2_LEFT_SIM_MODEL_PATH,
 )
 
@@ -58,7 +57,7 @@ class EventCfg:
             "asset_cfg": SceneEntityCfg("robot", body_names=["palm_.*", ".*_(pp|ip|dp)"]),
             "static_friction_range": (1.0, 1.5),
             "dynamic_friction_range": (0.8, 1.2),
-            "restitution_range": (1.0, 1.0),
+            "restitution_range": (0.0, 0.3),
             "num_buckets": 250,
             "make_consistent": True,
         },
@@ -71,7 +70,7 @@ class EventCfg:
             "asset_cfg": SceneEntityCfg("robot", body_names=[".*_mcp", "arm_.*"]),
             "static_friction_range": (0.25, 0.45),
             "dynamic_friction_range": (0.2, 0.35),
-            "restitution_range": (1.0, 1.0),
+            "restitution_range": (0.0, 0.3),
             "num_buckets": 250,
             "make_consistent": True,
         },
@@ -82,8 +81,9 @@ class EventCfg:
         mode="reset",
         params={
             "asset_cfg": SceneEntityCfg("robot", joint_names=".*"),
-            "stiffness_distribution_params": (0.75, 1.5),
-            "damping_distribution_params": (0.3, 3.0),
+            "stiffness_distribution_params": (0.75, 3.0),
+            # (0.3, 3.0) before 2026-12-15; narrower with the dead time, so the sim is never much slower than the real hand
+            "damping_distribution_params": (0.5, 2.0),
             "operation": "scale",
             "distribution": "log_uniform",
         },
@@ -108,10 +108,11 @@ class EventCfg:
         mode="reset",
         params={
             "asset_cfg": SceneEntityCfg("object"),
-            "static_friction_range": (0.7, 1.3),
-            "dynamic_friction_range": (1.0, 1.0),
-            "restitution_range": (1.0, 1.0),
+            "static_friction_range": (0.25, 0.45),
+            "dynamic_friction_range": (0.2, 0.35),
+            "restitution_range": (0.0, 0.3),
             "num_buckets": 250,
+            "make_consistent": True,
         },
     )
     object_scale_mass = EventTerm(
@@ -149,7 +150,7 @@ class MasaHandOpenAIEnvCfg(DirectRLEnvCfg):
     episode_length_s = 8.0
     action_space = 21
     observation_space = 43  # (openai: fingertip pos 15 + object pos 3 + relative rot 4 + actions 21)
-    state_space = 182  # (full obs 152 + fingertip forces 30)
+    state_space = 152  # (full obs 152; no fingertip forces: the real hand has no force sensors)
 
     # simulation
     sim: SimulationCfg = SimulationCfg(
@@ -165,18 +166,33 @@ class MasaHandOpenAIEnvCfg(DirectRLEnvCfg):
             gpu_max_rigid_patch_count=2**23,
         ),
     )
-    # robot: tilted 20 deg forward with the fingertips down, like the real hand's setup
-    # (the base rotation (0, 0.70711, -0.70711, 0) turned +20 deg about world x)
+    # robot: arm level, palm tilted 20 deg with the fingertips down, like the real hand's setup
+    # joint damping 0.02 (hand_v2_left_config: 0.1, as the runs before 2026-12-15): the sim joint then follows a
+    # moving target only damping / stiffness = 20 ms behind, like the real joint once it moves; the real hand's
+    # wait is the dead time below (action_delay_steps). Measured: scripts/sim_stream/sim_follow_test.py.
     robot_cfg: ArticulationCfg = HAND_V2_LEFT_CONFIG.replace(
-        init_state=HAND_V2_LEFT_CONFIG.init_state.replace(rot=(-0.12279, 0.69636, -0.69636, -0.12279))
+        actuators={"fingers": HAND_V2_LEFT_CONFIG.actuators["fingers"].replace(damping=0.02)}
     )
     # real hand's joint limits (robot-hand-control-stack export)
     sim_model_path: str = HAND_V2_LEFT_SIM_MODEL_PATH
-    # the real hand's motor speed limit (HAND_V2_LEFT_MOTOR_MAX_VELOCITY_DEG_S, measured), applied per
-    # joint, see MasaHandOpenAIEnv._apply_action. The cap can be overridden on train.py
-    # (`env.motor_max_velocity_deg_s=240.0`).
+    # the real hand's motor speed limit: the driver's cap, XC330 max_velocity_deg_s in the robot's stack
+    # config (300 since 2026-12; the runs before 2026-12-14 used 240), see MasaHandOpenAIEnv._apply_action.
+    # The cap can be overridden on train.py (`env.motor_max_velocity_deg_s=240.0`).
     limit_motor_speed: bool = True
-    motor_max_velocity_deg_s: float = HAND_V2_LEFT_MOTOR_MAX_VELOCITY_DEG_S
+    motor_max_velocity_deg_s: float = 300.0
+    # apply the cap per motor through the real hand's tendon routing (model.json routing_matrix),
+    # like the driver's VelocityGuard. False: per joint, as in the runs before 2026-12-14
+    # (`env.motor_routing=false`).
+    motor_routing: bool = True
+    # like the real hand's control law (pid3 command_slew_deg_s on the robot): each joint's target walks
+    # toward the policy's target at most this fast (deg/s), before the motor guard. 0: off, the guard then
+    # acts on the policy's targets, as in the runs before 2026-12-14 (`env.joint_target_slew_deg_s=0`).
+    joint_target_slew_deg_s: float = 100.0
+    # the real hand's dead time (it waits ~80-100 ms, then follows): the joint drives get the targets (after the
+    # walk and the guard) this many physics steps (1/60 s) late, drawn per env at every reset from [min, max].
+    # 3-5 steps: 50-83 ms, so with the 20 ms of the drives' damping 80-112 ms in all, as the real index (65-80 ms) and
+    # little (85-135 ms) in follow_test 2026-12-14_17-51-51. (0, 0): off, as in the runs before 2026-12-15.
+    action_delay_steps: tuple[int, int] = (3, 5)
     actuated_joint_names = [
         "palm_abd_add",
         "index_mcp1",
@@ -208,11 +224,13 @@ class MasaHandOpenAIEnvCfg(DirectRLEnvCfg):
         "thumb_dp",
     ]
 
-    # in-hand object
+    # in-hand object: the real cube, 5 cm and 48 g. DexCube is 6 cm, so it is scaled by 5/6
+    # (collision and visual together); the mass replaces the asset's own 0.216 kg.
     object_cfg: RigidObjectCfg = RigidObjectCfg(
         prim_path="/World/envs/env_.*/object",
         spawn=sim_utils.UsdFileCfg(
             usd_path=f"{ISAAC_NUCLEUS_DIR}/Props/Blocks/DexCube/dex_cube_instanceable.usd",
+            scale=(0.05 / 0.06,) * 3,
             rigid_props=sim_utils.RigidBodyPropertiesCfg(
                 kinematic_enabled=False,
                 disable_gravity=False,
@@ -223,18 +241,19 @@ class MasaHandOpenAIEnvCfg(DirectRLEnvCfg):
                 stabilization_threshold=0.0025,
                 max_depenetration_velocity=1000.0,
             ),
-            mass_props=sim_utils.MassPropertiesCfg(density=567.0),
+            mass_props=sim_utils.MassPropertiesCfg(mass=0.048),
             semantic_tags=[("class", "cube")],
         ),
-        init_state=RigidObjectCfg.InitialStateCfg(pos=(0.0, -0.39, 0.6), rot=(1.0, 0.0, 0.0, 0.0)),
+        # over the fingers, measured from the STag marker (the env frame's origin, see HAND_V2_LEFT_CONFIG)
+        init_state=RigidObjectCfg.InitialStateCfg(pos=(0.0011, 0.19462, 0.00386), rot=(1.0, 0.0, 0.0, 0.0)),
     )
-    # goal object
+    # goal object (same size as the in-hand object)
     goal_object_cfg: VisualizationMarkersCfg = VisualizationMarkersCfg(
         prim_path="/Visuals/goal_marker",
         markers={
             "goal": sim_utils.UsdFileCfg(
                 usd_path=f"{ISAAC_NUCLEUS_DIR}/Props/Blocks/DexCube/dex_cube_instanceable.usd",
-                scale=(1.0, 1.0, 1.0),
+                scale=(0.05 / 0.06,) * 3,
             )
         },
     )
@@ -250,20 +269,20 @@ class MasaHandOpenAIEnvCfg(DirectRLEnvCfg):
     enable_cameras: bool = False
 
     # reset
-    reset_position_noise = 0.01  # range of position at reset
+    reset_position_noise = (0.03, 0.015, 0.01)  # range of position at reset (x, y, z)
     reset_dof_pos_noise = 0.2  # range of dof pos at reset
     reset_dof_vel_noise = 0.0  # range of dof vel at reset
     # joints reset exactly to the default pose (no noise): they move fingers sideways, and
     # neighbouring fingers are only 2.1 mm apart, so noise there starts fingers interlocked
     reset_noise_free_joint_names = ["palm_abd_add", "thumb_mcp1", "index_mcp1", "middle_mcp1", "ring_mcp1", "little_mcp1"]
 
-    # task / observation settings
+    # task / observation settings (Shadow Hand OpenAI values)
     vel_obs_scale = 0.2
-    act_moving_average = 1.0
-    force_torque_obs_scale = 1.0
+    act_moving_average = 0.3
     fall_dist = 0.24
-    success_tolerance = 0.1
-    max_consecutive_success = 0
+    success_tolerance = 0.4
+    success_hold_time_s = 0.5  # object must stay within success_tolerance this long (s) to count as a success
+    max_consecutive_success = 50
     av_factor = 0.1
 
     # domain randomization config

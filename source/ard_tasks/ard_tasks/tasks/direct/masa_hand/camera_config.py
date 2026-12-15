@@ -13,8 +13,8 @@ CAMERA_0 = CameraCfg(
     width=640,
     height=480,
     offset = CameraCfg.OffsetCfg(
-        pos = (0.6, 0.135, 0.94),
-        rot = (0.40607, 0.24949, 0.45663, 0.75123),
+        pos = (-0.5989, -0.33038, 0.38386),
+        rot = (0.75123, 0.45663, -0.24949, -0.40607),
         convention = COORD_SYS
     ),
     data_types = ["rgb"],
@@ -29,8 +29,8 @@ CAMERA_1 = CameraCfg(
     width=640,
     height=480,
     offset = CameraCfg.OffsetCfg(
-        pos = (-0.3, 0, 0.9),
-        rot = (-0.22883, -0.11546, 0.45061, 0.85514),
+        pos = (0.3011, -0.19538, 0.34386),
+        rot = (0.85514, 0.45061, 0.11546, 0.22883),
         convention = COORD_SYS
     ),
     data_types = ["rgb"],
@@ -45,8 +45,8 @@ CAMERA_2 = CameraCfg(
     width=640,
     height=480,
     offset = CameraCfg.OffsetCfg(
-        pos = (-0.1, -1, 0.65),
-        rot = (0.73313, 0.68008, -0.00243, -0.00226),
+        pos = (0.1011, 0.80462, 0.09386),
+        rot = (-0.00226, -0.00243, -0.68008, -0.73313),
         convention = COORD_SYS
     ),
     data_types = ["rgb"],
@@ -61,8 +61,8 @@ CAMERA_3 = CameraCfg(
     width=640,
     height=480,
     offset = CameraCfg.OffsetCfg(
-        pos = (0, -0.35, 1.5),
-        rot = (1, 0, 0, 0),
+        pos = (0.0011, 0.15462, 0.94386),
+        rot = (0, 0, 0, -1),
         convention = COORD_SYS
     ),
     data_types = ["rgb"],

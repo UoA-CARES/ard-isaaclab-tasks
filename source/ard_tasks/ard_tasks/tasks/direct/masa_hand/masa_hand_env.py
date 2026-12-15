@@ -95,7 +95,7 @@ class MasaHandEnv(DirectRLEnv):
         self.goal_rot = torch.zeros((self.num_envs, 4), dtype=torch.float, device=self.device)
         self.goal_rot[:, 0] = 1.0
         self.goal_pos = torch.zeros((self.num_envs, 3), dtype=torch.float, device=self.device)
-        self.goal_pos[:, :] = torch.tensor([-0.2, -0.45, 0.68], device=self.device)
+        self.goal_pos[:, :] = torch.tensor([0.2011, 0.25462, 0.12386], device=self.device)
         # initialize goal marker
         self.goal_markers = VisualizationMarkers(self.cfg.goal_object_cfg)
 
@@ -112,8 +112,8 @@ class MasaHandEnv(DirectRLEnv):
         # add hand, in-hand object, and goal object
         self.hand = Articulation(self.cfg.robot_cfg)
         self.object = RigidObject(self.cfg.object_cfg)
-        # add ground plane
-        spawn_ground_plane(prim_path="/World/ground", cfg=GroundPlaneCfg())
+        # add ground plane, 0.556 m under the STag marker (z = 0 is the marker, not the ground)
+        spawn_ground_plane(prim_path="/World/ground", cfg=GroundPlaneCfg(), translation=(0.0, 0.0, -0.55614))
         # add cameras if enabled
         if self.cfg.enable_cameras:
             self.cameras = {
@@ -200,11 +200,41 @@ class MasaHandEnv(DirectRLEnv):
         The fixed evaluation metric (`fitness_function`) is logged from
         `_get_dones`, outside this method, and must not be touched here.
         """
-        total_reward = torch.zeros(self.num_envs, device=self.device)
-        reward_components: dict[str, torch.Tensor] = {}
+        # reward scales (Shadow Hand direct values)
+        dist_reward_scale = -10.0
+        rot_reward_scale = 1.0
+        rot_eps = 0.1
+        action_penalty_scale = -0.0002
+        reach_goal_bonus = 250
+        fall_penalty = 0
 
-        return total_reward, reward_components
-    
+        dist_rew = self.goal_dist * dist_reward_scale
+        rot_rew = 1.0 / (torch.abs(self.rot_dist) + rot_eps) * rot_reward_scale
+        action_penalty = torch.sum(self.actions**2, dim=-1) * action_penalty_scale
+
+        total_reward = dist_rew + rot_rew + action_penalty
+        # success bonus: object orientation within `success_tolerance` of the goal this step
+        goal_bonus = torch.where(
+            self.goal_resets.bool(),
+            torch.full_like(total_reward, float(reach_goal_bonus)),
+            torch.zeros_like(total_reward),
+        )
+        # fall penalty: object drifted past `fall_dist` from the in-hand position
+        fall_pen = torch.where(
+            self.goal_dist >= self.cfg.fall_dist,
+            torch.full_like(total_reward, float(fall_penalty)),
+            torch.zeros_like(total_reward),
+        )
+        total_reward = total_reward + goal_bonus + fall_pen
+
+        return total_reward, {
+            "dist": dist_rew,
+            "rot": rot_rew,
+            "action_penalty": action_penalty,
+            "goal_bonus": goal_bonus,
+            "fall_penalty": fall_pen,
+        }
+
     def _get_dones(self) -> tuple[torch.Tensor, torch.Tensor]:
         self._compute_intermediate_values()
 

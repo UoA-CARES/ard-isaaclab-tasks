@@ -14,6 +14,10 @@ The USD is built from the robot-hand-control-stack URDF by ``scripts/convert_mas
 Rerun it when the URDF changes.
 
 * From the URDF: links, frames, joint axes, 1 Nm effort limit, no joint friction.
+* Palm: two silicone pads, 4.5 mm thick (from the pad mould's CAD), with collision pieces that
+  match their flat top. Old policies (before 2026-12-10) were trained without them.
+* From ``scripts/add_stag_marker.py``: the STag marker glued on the arm. The root link is
+  moved onto the marker centre, so ``init_state`` gives the marker's pose.
 * From the stack's ``model.json`` (applied by the env): joint limits.
 * Set here: PD gains, rigid-body settings. Link masses come from PhysX (1000 kg/m^3).
 """
@@ -31,9 +35,11 @@ HAND_V2_LEFT_USD_PATH = os.path.join(
 HAND_V2_LEFT_SIM_MODEL_PATH = os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "assets", "hand_v2_left", "model.json"
 )
-"""Joint limits, frame signs and tendon routing of the real hand (from the stack's export tool)."""
+"""Joint limits, frame signs and tendon routing of the real hand (from the stack's export tool).
+One limit is changed by hand: palm_abd_add ends at 30 deg, where the real palm stops (measured 2026-12-09).
+The robot config, and so a new export, says 45: change it again after an export."""
 
-HAND_V2_LEFT_MOTOR_MAX_VELOCITY_DEG_S = 320.0
+HAND_V2_LEFT_MOTOR_MAX_VELOCITY_DEG_S = 240.0
 """Motor speed cap (deg/s), measured on the real hand (2026-10-13); the XC330 hardware maximum is 316.
 The stack's driver still caps commands at 240 (XC330.yaml), so the real hand moves at the lower of the two.
 The env applies it per joint: on the real hand each joint moves about as fast as its motor.
@@ -56,8 +62,8 @@ HAND_V2_LEFT_CONFIG = ArticulationCfg(
             max_contact_impulse=1e32,
         ),
         articulation_props=sim_utils.ArticulationRootPropertiesCfg(
-            # fingers cannot pass through each other. Overlapping palm-finger pairs are
-            # filtered in the USD (scripts/convert_masa_hand.py), or the hand jams.
+            # fingers cannot pass through each other or through the palm. Four finger-palm pairs
+            # that never touch are filtered in the USD (scripts/convert_masa_hand.py).
             enabled_self_collisions=True,
             solver_position_iteration_count=8,
             solver_velocity_iteration_count=0,
@@ -67,9 +73,13 @@ HAND_V2_LEFT_CONFIG = ArticulationCfg(
         ),
     ),
     init_state=ArticulationCfg.InitialStateCfg(
-        # palm up, fingers along -y, fingers (not palm) under the cube spawn point
-        pos=(0.005, -0.225, 0.54),
-        rot=(0.0, 0.70711, -0.70711, 0.0),
+        # pose of the root link = the arm's STag marker centre (scripts/add_stag_marker.py). It is the
+        # origin of the env frame, so the env frame is the real cube tracker's frame (hand_root in
+        # Sim2realhandnode): x to the little finger, y to the fingertips, z up. Do not move or turn it:
+        # scripts/real_deploy gives the policy the tracker's poses without any conversion.
+        # Marker up: arm level, palm up and tilted 20 deg with the fingertips down.
+        pos=(0.0, 0.0, 0.0),
+        rot=(1.0, 0.0, 0.0, 0.0),
         joint_pos={".*": 0.0},
     ),
     actuators={
