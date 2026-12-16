@@ -1,6 +1,9 @@
 # ARD task metadata — used by ARD as --taskconfig directly.
 task: "Isaac-ARD-Humanoid-Direct-v0"
 env_file: "source/ard_tasks/ard_tasks/tasks/direct/humanoid/humanoid_env.py"
+supporting_files:
+  - "source/ard_tasks/ard_tasks/tasks/direct/humanoid/humanoid_env_cfg.py"
+  - "source/ard_tasks/ard_tasks/tasks/direct/humanoid/humanoid_robot_cfg.py"
 description: >
   Control a 21-actuator humanoid robot to run as far as possible along a fixed
   forward direction, as quickly as possible, without falling over. The episode

@@ -1,6 +1,6 @@
 # ard-isaaclab-tasks
 
-**Contents:** [Introduction](#introduction) · [Compatibility](#compatibility) · [Installation](#installation) · [How to use](#how-to-use) · [Repository layout](#repository-layout)
+**Contents:** [Introduction](#introduction) · [Compatibility](#compatibility) · [Installation](#installation) · [How to use](#how-to-use) · [Repository layout](#repository-layout) · [License](#license)
 
 ## Introduction
 
@@ -12,34 +12,22 @@ This is an **external IsaacLab project** (generated via `isaaclab.sh --new`): th
 
 ### Current task support
 
-Every task here (except the MASA hand task, see below) is copied from the official IsaacLab 2.3.2 source and registered under an `Isaac-ARD-*` ID. In each task, all reward logic lives in a single `compute_reward` method, the one method ARD is allowed to rewrite; it returns the total reward *and* a dict of its named components, so every component stays visible in TensorBoard. See [Preparing a workspace for ARD](#preparing-a-workspace-for-ard) for how that edit contract works.
+Tasks are copied from the official IsaacLab 2.3.2 source (except the MASA hand task) and registered as `Isaac-ARD-*`.
 
 | Task ID | Description |
 | --- | --- |
 | `Isaac-ARD-Cartpole-v0` | Classic cartpole balancing, single-agent and low-DoF. The fast smoke-test task. |
+| `Isaac-ARD-Humanoid-Direct-v0` | A humanoid robot (21 actuated joints) learns to run forward. Based on the official `Isaac-Humanoid-Direct-v0` task. |
 | `Isaac-ARD-Repose-Cube-Shadow-Direct-v0` | Shadow Hand reposes a cube to a target orientation from **state** observations. Config, spaces and agent hyperparameters are a verbatim migration of the official `Isaac-Repose-Cube-Shadow-Direct-v0` benchmark. |
 | `Isaac-ARD-Repose-Cube-Shadow-Vision-Direct-v0` | Shadow Hand reposes a cube to a target orientation from **vision** (TiledCamera + CNN feature extractor). Verbatim migration of the official `Isaac-Repose-Cube-Shadow-Vision-Direct-v0` benchmark. |
-| `Isaac-ARD-Repose-Cube-Masa-FF-Direct-v0`<br>`Isaac-ARD-Repose-Cube-Masa-LSTM-Direct-v0` | Our **MASA hand** (`hand_v2_left`, 21 actuated joints) reposes a cube. Not an official IsaacLab task: it started from IsaacLab's Shadow Hand OpenAI settings (`Isaac-Repose-Cube-Shadow-OpenAI-FF/LSTM-Direct-v0`) and was then changed to match the real hand. 20 Hz policy, 8 s episodes, reduced policy observations with a full-state critic, domain randomization (Shadow's tendon term dropped: the MASA USD has no PhysX tendons), action/observation noise, action EMA 0.3, and IsaacLab's FF / LSTM agent configs. The hand is tilted 20° fingertips-down like the real setup, and the real hand's motor speed cap (300 deg/s per motor), target speed limit (100 deg/s per joint) and command delay (3 to 5 physics steps) are on. A goal counts only after the cube stays within tolerance for `success_hold_time_s` (0.5 s). On a 10 GB GPU the LSTM task needs `--num_envs 4096`. The robot definition is `masa_hand/hand_v2_left_config.py` and its USD. |
-| `Isaac-ARD-Repose-Cube-Shadow-OpenAI-FixedWrist-FF-Direct-v0`<br>`Isaac-ARD-Repose-Cube-Shadow-OpenAI-FixedWrist-LSTM-Direct-v0` | IsaacLab's **Shadow Hand OpenAI** tasks (same env code, reward, randomization and agent configs), changed only where the MASA hand differs, for a fair comparison with the MASA tasks: the wrist (`WRJ1`, `WRJ0`) is locked to ±0.001 rad and left out of the actions (18 actuated joints), and the MASA hand's measured motor speed cap (320 deg/s) is applied with the same rule, one motor per joint at 1:1 (`limit_motor_speed`, `motor_max_velocity_deg_s`). On a 10 GB GPU the LSTM task needs `--num_envs 4096`. |
+| `Isaac-ARD-Repose-Cube-Masa-FF-Direct-v0`<br>`Isaac-ARD-Repose-Cube-Masa-LSTM-Direct-v0` | Our **MASA hand** (21 actuated joints) reposes a cube to a target orientation. Based on IsaacLab's Shadow Hand OpenAI task, with settings changed to match the real hand. |
+| `Isaac-ARD-Repose-Cube-Shadow-OpenAI-FixedWrist-FF-Direct-v0`<br>`Isaac-ARD-Repose-Cube-Shadow-OpenAI-FixedWrist-LSTM-Direct-v0` | IsaacLab's **Shadow Hand OpenAI** task with the wrist locked (18 actuated joints) and the MASA hand's motor speed cap. Used for a fair comparison with the MASA tasks. |
 
-A play/eval variant `Isaac-ARD-Repose-Cube-Shadow-Vision-Direct-Play-v0` (fewer envs, CNN feature extractor in inference mode) is also registered for checking a trained policy rather than training one. An earlier, larger multi-task suite (Humanoid, Franka-Cabinet, Allegro-Repose, Forge-NutThread, Shadow-Hand-Over) was removed in v0.3.0 and remains available at tag `v0.2.0`.
-
-> The Shadow tasks register under the `Isaac-ARD-` prefix (not the official `Isaac-Repose-...` IDs) solely to avoid a gym duplicate-registration clash. `scripts/train.py` imports `isaaclab_tasks`, which already registers the official IDs. Every cfg entry point and agent hyperparameter is otherwise identical to the official benchmark; only reward composition differs.
-
-List the installed `Isaac-ARD-*` IDs at runtime:
-
-```bash
-python scripts/list_envs.py
-# or: <isaaclab>/isaaclab.sh -p scripts/list_envs.py
-```
-
-`scripts/list_envs.py` filters the registry by the `"Isaac-ARD-"` prefix, so it prints exactly the tasks this repo registers.
+Run `python scripts/list_envs.py` to list all tasks.
 
 ## Compatibility
 
-- IsaacLab **2.3.2** (Direct workflow only). The repo is pinned to this version because PPO hyperparameters and observation/action spaces are copied verbatim from NVIDIA's official 2.3.2 benchmarks; deviations would invalidate the reward-design alignment that motivates ARD.
-- RL library: `rl_games`.
-- License: MIT (see [`LICENSE`](LICENSE)).
+Tested on Ubuntu 24.04 with Isaac Sim 5.1 and Python 3.11.
 
 ## Installation
 
@@ -59,99 +47,124 @@ python scripts/list_envs.py
 
 ### Directly running
 
-There are three ways to run a task, in increasing order of setup: locally with a bare `python`, locally in Docker, and on the shared CARES HPC cluster.
-
 #### Local running
 
-Once the conda/uv env is activated, `python` already points at Isaac Sim's interpreter:
+Once the conda/uv env is activated, `python` already points at Isaac Sim's interpreter.
 
-```bash
-python scripts/train.py --task Isaac-ARD-Cartpole-v0 --headless
-
-# Shadow-Hand vision benchmark: a camera task, so --enable_cameras is required:
-python scripts/train.py --task Isaac-ARD-Repose-Cube-Shadow-Vision-Direct-v0 --headless --enable_cameras
-```
-Once training is done, evaluation can be observed using the `--video` flag. This spawns multiple cameras surrounding the task and saves the video to log
-```bash
-# Record video during evaluation
-python scripts/play.py --task Isaac-ARD-Repose-Cube-Shadow-Direct-v0 --headless --video --num_envs 1
-```
-
-Standard flags pass through to the rl_games runner: `--num_envs`, `--seed`, `--headless`, `--video`, `--checkpoint`, `--max_iterations`.
-
-**Early stopping.** `--early-stop-patience N` stops a run once the `fitness_function` metric (see [Preparing a workspace for ARD](#preparing-a-workspace-for-ard)) hasn't improved for `N` training epochs -- useful in automated pipelines that evaluate many reward-function candidates, where a plateaued run is wasted compute. It defaults to `-1`, which disables early stopping so a run always goes to full duration:
-
-```bash
-python scripts/train.py --task Isaac-ARD-Cartpole-v0 --headless --early-stop-patience 20
-```
-
-When it triggers, the run logs the reason, the best `fitness_function` value and the epoch it occurred at, then stops exactly as it would on hitting `max_iterations` (same checkpointing).
-
-**Dummy-agent sanity checks:** the scaffolded `scripts/zero_agent.py` and `scripts/random_agent.py` (from the IsaacLab `--new` template) run each env with a zero or random policy. Handy for confirming an env constructs and steps without rl_games in the loop:
+**Sanity check.** Run a task with a zero-action policy first, to confirm that the environment starts and steps without rl_games:
 
 ```bash
 python scripts/zero_agent.py --task Isaac-ARD-Cartpole-v0 --num_envs 4
-python scripts/random_agent.py --task Isaac-ARD-Cartpole-v0 --num_envs 4
 ```
 
-#### Local docker running
-
-The CARES GPU machines run every job in a container as your own (non-root) user. The stock `nvcr.io/nvidia/isaac-lab` image only runs as root, so this repo ships a small derived image that pre-installs `ard_tasks` and opens IsaacLab to a non-root uid. See [`Dockerfile`](Dockerfile) for the details.
-
-**Build:**
+**Train:**
 
 ```bash
-docker pull nvcr.io/nvidia/isaac-lab:2.3.2     # base (no NGC login needed)
-docker build -t pcs-isaaclab-ard:2.3.2 .       # from the repo root
+python scripts/train.py --task Isaac-ARD-Repose-Cube-Shadow-Direct-v0 --headless
 ```
 
-The build adds only a few MB on top of the base, so it finishes in seconds once the base image is present.
-
-**Run directly (sanity check), as your own user, GPU attached:**
+**Play** a trained policy. With `--video`, several cameras around the task record it, and the video is saved in the run's log folder:
 
 ```bash
-docker run --rm --gpus all \
-  --entrypoint sh pcs-isaaclab-ard:2.3.2 \
-  -c '/workspace/isaaclab/isaaclab.sh -p /opt/ard-isaaclab-tasks/scripts/train.py \
-        --task Isaac-ARD-Cartpole-v0 --headless'
+python scripts/play.py --task Isaac-ARD-Repose-Cube-Shadow-Direct-v0 --headless --video --num_envs 1
 ```
 
-Smoke test for play.py
+**Parameters** of `train.py` (Train), `play.py` (Play), `docker_train.py` (Docker) and `hpc_train.py` (HPC):
+
+| Parameter | Train | Play | Docker | HPC | Default | Description |
+| --- | :---: | :---: | :---: | :---: | --- | --- |
+| `--task` | ✓ | ✓ | ✓ | ✓ | none | Task ID. Required. |
+| `--num_envs` | ✓ | ✓ | ✓ | ✓ | task config | Number of parallel environments. For training, the batch size must stay divisible by `minibatch_size` in the agent config. |
+| `--seed` | ✓ | ✓ | ✓ | ✓ | agent config | Random seed. `-1` picks a random one. |
+| `--checkpoint` | ✓ | ✓ | ✓ | ✓ | none | Path to a model checkpoint. Train continues from it. Play uses the best checkpoint of the latest run if it is not set. |
+| `--agent` | ✓ | ✓ | ✓ | ✓ | `rl_games_cfg_entry_point` | Name of the agent config entry point. |
+| `--headless` | ✓ | ✓ | ✓ | ✓ | off | Run without a window. Always use it with Docker and on the HPC, where no window is possible. |
+| `--enable_cameras` | ✓ | ✓ | ✓ | | off | Turn on camera sensors. Required for vision tasks, set automatically by `--video`. Not on the HPC: cameras in Isaac Sim 5.1 crash with its GPU driver, version 595 ([known problem](https://forums.developer.nvidia.com/t/enable-cameras-casues-unknown-failure-on-headless-server/366918)). They need driver 580, which only the HPC administrators can install. |
+| `--device` | ✓ | ✓ | ✓ | ✓ | `cuda:0` | Simulation device: `cpu`, `cuda` or `cuda:N`. |
+| `--video` | ✓ | ✓ | ✓ | | off | Record video. Play always uses one environment with this flag, and stops after one video. Not on the HPC, for the same reason as `--enable_cameras`. |
+| `--video_length` | ✓ | ✓ | ✓ | | `200` | Video length in steps. |
+| `--video_interval` | ✓ | | ✓ | | `2000` | Steps between the starts of two videos. |
+| `--max_iterations` | ✓ | | ✓ | ✓ | agent config | Number of training epochs. |
+| `--early-stop-patience` | ✓ | | ✓ | ✓ | `-1` (off) | Stop when `fitness_function` (see [Preparing a workspace for ARD](#preparing-a-workspace-for-ard)) has not improved for this many epochs. |
+| `--sigma` | ✓ | | ✓ | ✓ | none | Initial standard deviation of the policy. |
+| `--distributed` | ✓ | | | | off | Train on multiple GPUs or nodes. |
+| `--track` | ✓ | | ✓ | | off | Log to Weights & Biases. Needs `--wandb-entity`. Not on the HPC, which has no private way to receive your W&B key. |
+| `--wandb-entity` | ✓ | | ✓ | | none | W&B user or team. |
+| `--wandb-project-name` | ✓ | | ✓ | | agent config name | W&B project. |
+| `--wandb-name` | ✓ | | ✓ | | run folder name | W&B run name. |
+| `--ray-proc-id` | ✓ | | ✓ | ✓ | none | Set automatically by Ray. |
+| `--export_io_descriptors` | ✓ | | ✓ | ✓ | off | No effect here: only for manager-based tasks. |
+| `--use_last_checkpoint` | | ✓ | | | off | Without `--checkpoint`, load the last saved model instead of the best one. |
+| `--use_pretrained_checkpoint` | | ✓ | | | off | Load the checkpoint published by IsaacLab, if the task has one. |
+| `--real-time` | | ✓ | | | off | Play at real-time speed, if possible. |
+| `--disable_fabric` | | ✓ | | | off | No effect: `play.py` accepts it but does not use it. |
+| `--max_runtime_hours` | | | | ✓ | `24` | The HPC stops the job after this many hours. |
+| `--job_id` | | | | ✓ | none | Do not start a new job, but wait for this one and get its results. |
+
+All four scripts also accept the other IsaacLab launcher options. Use `--help` with `train.py` or `play.py` to see them.
+
+#### Docker running
+
+`scripts/docker_train.py` trains in a Docker container. Its parameters are in the table above (column Docker). It saves the output in the same folders as `train.py`:
+
 ```bash
-docker run --rm --gpus all \
-  -v /home/andrew/ard-isaaclab-tasks/logs/rl_games/shadow_hand/2026-07-28_13-56-38/nn:/ckpt \
-  pcs-isaaclab-ard:2.3.2 \
-  /isaac-sim/python.sh /opt/ard-isaaclab-tasks/scripts/play.py \
-    --task Isaac-ARD-Repose-Cube-Shadow-Direct-v0 \
-    --checkpoint /ckpt/shadow_hand.pth \
-    --num_envs 1 \
-    --headless \ 
-    --video
+python scripts/docker_train.py --task Isaac-ARD-Repose-Cube-Shadow-Direct-v0 --headless
+```
+
+**Setup**, once per machine: install [Docker](https://docs.docker.com/engine/install/ubuntu/) (it must run without `sudo`) and the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html), then download the official Isaac Lab image (17 GB). Isaac Sim and Isaac Lab are not needed on the machine itself.
+
+```bash
+docker pull nvcr.io/nvidia/isaac-lab:2.3.2
 ```
 
 #### HPC running
 
-The [CARES HPC Scheduler](https://uoa-cares.github.io/hpc-client/) runs jobs on a shared GPU cluster by **pulling a prebuilt image** from the CARES registry, rather than building one per job like PCS does. That one difference drives most of the workflow: you push an image ahead of time, artifacts are only preserved from `/workspace/output`, and any code change (a reward edit, a new task, a config change) needs a re-push (`scripts/hpc_push.sh`, ~1 MB per iteration) before it reaches the cluster.
-
-Once you have an account and the `hpc-client` CLI configured, a run is two steps: push an image of your commit under its own tag, then submit with that tag:
+`scripts/hpc_train.py` trains on the [CARES HPC](https://uoa-cares.github.io/hpc-client/). Its parameters are in the table above (column HPC):
 
 ```bash
-# 1. commit first, so the image matches a commit; then build + push it under a new tag
-IMG=130.216.238.2:5500/cli797_ard-isaaclab:2.3.2-<short-name>
-IMAGE=$IMG scripts/hpc_push.sh
-# 2. submit a seed sweep on that image (add --dry-run to print the job specs without submitting)
-python scripts/hpc_submit.py --task Isaac-ARD-Cartpole-v0 --seeds 0 1 2 \
-    --max-iterations 150 --max-runtime-hours 2 --image $IMG
+python scripts/hpc_train.py --task Isaac-ARD-Repose-Cube-Shadow-Direct-v0 --headless
 ```
 
-**See [`docs/HPC.md`](docs/HPC.md) for the full walkthrough:** getting an account, installing/configuring `hpc-client`, trusting the CARES registry, building/pushing the image, submitting and monitoring jobs, and collecting results from the NAS.
+The printed text of the training is saved as `logs/hpc/<job_id>.log`.
 
-A few gotchas worth knowing before you submit (full detail in [`docs/HPC.md`](docs/HPC.md#things-that-will-bite-you)):
+**Setup**, once per machine:
 
-- **Always pass `--image`.** Without it (or `$ARD_HPC_IMAGE`), jobs run the default `cli797_ard-isaaclab:2.3.2` tag, an old build: tasks added since (the MASA and fixed-wrist Shadow tasks) fail to start, and other tasks silently run old code. The cluster only sees the code that was in the image when it was pushed. To list the tags already pushed: `curl -s http://130.216.238.2:5500/v2/cli797_ard-isaaclab/tags/list`.
-- **`--num_envs` is not free to choose.** An arbitrary value breaks an rl_games assertion unless you also adjust the agent cfg.
-- **The vision task does not run on the HPC yet** (an RTX renderer issue on the worker GPUs). Run it locally or in Docker instead.
-- **`max_runtime_hours` is a hard kill**, so overestimate it. Measured from submit to finish (10000 epochs, 2026-10): Shadow OpenAI FF ~3.5 h, LSTM ~5.5 h; MASA FF ~6.6 h, LSTM ~10.5 h. The default is 2 h.
+1. Ask the HPC administrators for an [account](https://uoa-cares.github.io/hpc-client/#step-1-request-an-account). You need the HPC password, the NAS password and the scheduler URL.
+
+2. Do the Docker setup above, and let Docker [trust the HPC registry](https://uoa-cares.github.io/hpc-client/docker/#trusting-the-cares-docker-registry).
+
+3. Install the HPC client and the tools for the NAS:
+
+   ```bash
+   conda activate env_isaaclab
+   pip install git+https://github.com/UoA-CARES/hpc-client.git
+   hpc-client configure --scheduler-url http://<scheduler-host>:8080
+   sudo apt install cifs-utils rsync
+   ```
+
+4. Add your login to `~/.bashrc`, then open a new terminal. Keep the single quotes, they make special characters safe:
+
+   ```bash
+   export UPI='<your UPI>'
+   export HPC_PASSWORD='<your HPC password>'
+   export NAS_PASSWORD='<your NAS password>'
+   ```
+
+5. Check the NAS. This script mounts it on `~/hpc_outputs` if it is not mounted. Then `sudo` asks for the password of your computer, which the script never sees or saves:
+
+   ```bash
+   python scripts/hpc_mount.py
+   ```
+
+Repeat step 5 after a restart of your computer. `hpc_train.py` makes the same check when it starts, and logs in to the HPC when needed.
+
+**You can stop the script** or close the terminal. The job continues without it:
+
+```bash
+python scripts/hpc_train.py --job_id <job_id>  # wait for the job again and get its results
+hpc-client jobs                                # list your jobs
+hpc-client cancel <job_id>                     # stop a job
+```
 
 ### Preparing a workspace for ARD
 
@@ -170,16 +183,7 @@ def compute_reward(self) -> tuple[torch.Tensor, dict[str, torch.Tensor]]:
     return total_reward, {"name": component_tensor, ...}
 ```
 
-`compute_reward` is the *only* thing ARD edits, and it returns **two** things, exactly as in Eureka:
-
-1. `total_reward` — the per-env reward the policy optimises, shape `(num_envs,)`.
-2. `reward_components` — a dict naming each individual term that went into the total, each also `(num_envs,)`.
-
-`log_reward_components` (`ard_tasks.utils.reward_logging`) reduces each component to its mean over envs and writes it to `self.extras["log"]` as `components_<name>`, plus the aggregate as `components_total`. IsaacLab's rl_games wrapper renames `log` → `episode`, and rl_games' `IsaacAlgoObserver` writes each key to TensorBoard as `Episode/components_<name>`. **That is how the reward stays observable:** ARD reads those scalars back out of the training logs and shows the LLM what every component it wrote actually did, so the next iteration can rescale or discard it. A reward that returns no components is a reward nobody can debug.
-
-The component dict must use the **same key set on every step** — rl_games' observer takes its key list from the epoch's first reading and indexes every later one with it. `log_reward_components` reconciles the keys defensively (missing → `0.0`, unexpected → dropped) so an LLM-written conditional cannot kill a run mid-training, but the generated code should not rely on that.
-
-No reward logic lives outside `compute_reward` in any task, including the Shadow Hand benchmarks. Hyperparameters, observation spaces, action spaces, and termination conditions stay unchanged from the official IsaacLab 2.3.2 source. Success tracking and the `fitness_function` evaluation metric live in `_get_dones`, so an ARD edit can never touch the score it's judged on.
+ARD edits only `compute_reward`. TensorBoard records every entry of the dict as `Episode/components_<name>`, the total reward as `Episode/components_total`, and the fixed evaluation metric as `Episode/fitness_function`.
 
 **`ard_meta.yaml`.** Each task directory carries an `ard_meta.yaml`: the task id, the path to its env file, and a natural-language task description, meant to be handed to the external ARD framework directly as its `--taskconfig`:
 
@@ -190,6 +194,14 @@ env_file: "source/ard_tasks/ard_tasks/tasks/direct/cartpole/cartpole_env.py"
 description: >
   Balance a pole upright on a cart by applying horizontal forces to the cart. ...
 ```
+
+| Field | Used by | Description |
+| --- | --- | --- |
+| `task` | all tasks | Task ID. |
+| `env_file` | all tasks | Path to the environment file with `compute_reward`, the only function ARD edits. |
+| `supporting_files` | all tasks except `cartpole` | Optional. List of extra files that give the LLM more context, such as the task config (with the simulation settings) and the robot config. |
+| `description` | all tasks | What the robot should do, in plain language. |
+| `task_specific_instruction` | `humanoid`, `masa_hand`, `shadow_hand` | Optional. How to judge success and undesirable behavior in the video. |
 
 **Starting from a clean slate.** ARD regenerates each task's reward from scratch rather than editing an existing one, so every `compute_reward` in this repo ships **blank** — it returns a zero reward and an empty component dict. No reference reward leaks into the LLM's prompt, and no branch juggling is needed to keep it that way.
 
@@ -211,27 +223,29 @@ ard-isaaclab-tasks/
 │       │   ├── shadow_hand_fixed_wrist/  # Isaac-ARD-Repose-Cube-Shadow-OpenAI-FixedWrist-FF/LSTM-Direct-v0
 │       │   └── shadow_hand_vision/ # Isaac-ARD-Repose-Cube-Shadow-Vision-Direct-v0 (+ -Play-v0) + ard_meta.yaml
 │       └── utils/
+│           ├── events.py           # faster versions of IsaacLab's randomization terms
 │           ├── reward_logging.py   # publishes compute_reward's components to TensorBoard
 │           └── rl_games_observers.py  # fitness-plateau early stopping
 ├── scripts/
-│   ├── train.py                    # rl_games train entry point
-│   ├── list_envs.py
-│   ├── zero_agent.py
-│   ├── random_agent.py
-│   ├── convert_masa_hand.py        # rebuild the MASA hand USD from its URDF (+ check against the URDF)
-│   ├── add_stag_marker.py          # add the real arm's STag marker (HD11, ID 10) to the MASA hand USD
-│   ├── run_all_experiments.sh      # run every Isaac-ARD-* task sequentially, log each
-│   ├── pcs_entrypoint.sh           # image CMD under PCS (artifacts -> /work/logs)
-│   ├── hpc_entrypoint.sh           # job command on CARES HPC (artifacts -> /workspace/output)
-│   ├── hpc_push.sh                 # build + push the image to the CARES registry
-│   └── hpc_submit.py               # submit seed sweeps to the HPC scheduler
-├── hpc/                             # ready-to-edit job files for `hpc-client submit`
-│   ├── cartpole.json
-│   └── shadow-vision.json
+│   ├── train.py                    # train a policy with rl_games
+│   ├── docker_train.py             # the same in a Docker container
+│   ├── hpc_train.py                # the same on the CARES HPC
+│   ├── hpc_mount.py                # check that the HPC results folder is mounted, or mount it
+│   ├── play.py                     # run a trained policy, optionally record video
+│   ├── zero_agent.py               # run a task with zero actions (sanity check)
+│   ├── list_envs.py                # list all tasks
+│   ├── multi_video_wrapper.py      # multi-camera video recording, used by play.py
+│   ├── real_hand_pose.py           # move the real MASA hand to a chosen pose over ROS 2
+│   └── real_deploy/                # run a trained MASA policy on the real hand
+│       ├── export_policy.py        # export a trained policy for deployment
+│       ├── policy_core.py          # run the policy outside Isaac Sim
+│       └── deploy_window.py        # deployment window, shows the real and target cube
 ├── docs/
-│   ├── HPC.md                       # full CARES HPC Scheduler walkthrough
 │   └── REFERENCE_REWARDS.md         # archived official rewards (compute_reward form)
-├── quickstart.sh                    # PCS job command: installs ard_tasks, runs train.py
-├── Dockerfile                       # CARES non-root IsaacLab image (see "Local docker running")
+├── Dockerfile                       # image for docker_train.py and hpc_train.py
 └── source/ard_tasks/{setup.py,pyproject.toml,config/extension.toml,...}
 ```
+
+## License
+
+MIT, see [`LICENSE`](LICENSE).

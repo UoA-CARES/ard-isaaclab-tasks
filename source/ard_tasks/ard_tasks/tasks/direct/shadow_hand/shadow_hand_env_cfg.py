@@ -19,7 +19,7 @@ from isaaclab.utils.assets import ISAAC_NUCLEUS_DIR
 from isaaclab.utils.noise import GaussianNoiseCfg, NoiseModelWithAdditiveBiasCfg
 from isaaclab.sensors import CameraCfg
 
-from isaaclab_assets.robots.shadow_hand import SHADOW_HAND_CFG
+from .shadow_hand_robot_cfg import SHADOW_HAND_CFG
 
 @configclass
 class EventCfg:
