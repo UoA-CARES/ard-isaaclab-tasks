@@ -139,7 +139,7 @@ The printed text of the training is saved as `logs/hpc/<job_id>.log`.
    conda activate env_isaaclab
    pip install git+https://github.com/UoA-CARES/hpc-client.git
    hpc-client configure --scheduler-url http://<scheduler-host>:8080
-   sudo apt install cifs-utils rsync
+   sudo apt install cifs-utils rsync smbclient
    ```
 
 4. Add your login to `~/.bashrc`, then open a new terminal. Keep the single quotes, they make special characters safe:
@@ -156,7 +156,7 @@ The printed text of the training is saved as `logs/hpc/<job_id>.log`.
    python scripts/hpc_mount.py
    ```
 
-Repeat step 5 after a restart of your computer. `hpc_train.py` makes the same check when it starts, and logs in to the HPC when needed.
+Repeat step 5 after a restart of your computer. While the NAS is mounted, `hpc_train.py` never asks for a password, so ARD can call it automatically. It also logs in to the HPC when needed.
 
 **You can stop the script** or close the terminal. The job continues without it:
 

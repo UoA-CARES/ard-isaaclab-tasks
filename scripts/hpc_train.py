@@ -116,6 +116,21 @@ def wait(client: HPCClient, job_id: str) -> str:
         time.sleep(CHECK_EVERY)
 
 
+def delete_on_nas(job_id: str) -> None:
+    """Delete the results of a job on the NAS. This does not use the mount, because the mount can belong to root."""
+    upi = os.environ["UPI"]
+    command = ["smbclient", f"//{NAS}/outputs", "-U", upi, "-D", upi, "-c", f"deltree {job_id}"]
+    env = {**os.environ, "PASSWD": os.environ["NAS_PASSWORD"]}
+    for seconds in (5, 30, 60):  # the mount can keep the copied files open for up to 1 minute
+        time.sleep(seconds)
+        result = subprocess.run(command, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        if result.returncode == 0:
+            return
+        if "session setup failed" in result.stdout:  # do not repeat it, many failed logins could lock the account
+            break
+    print(f"[hpc_train] please delete {job_id} on the NAS yourself, it did not work: {result.stdout}", flush=True)
+
+
 def move_results(job_id: str) -> None:
     """Move the results of an ended job from the NAS to the current folder."""
     mount_nas()
@@ -130,7 +145,7 @@ def move_results(job_id: str) -> None:
     subprocess.run(["rsync", f"{results}/logs/container.log", f"logs/hpc/{job_id}.log"], check=True)  # the printed text
     if os.path.isdir(f"{results}/output"):
         subprocess.run(["rsync", "-r", f"{results}/output/", "."], check=True)
-    shutil.rmtree(results)  # the copy is complete, so this frees the space on the NAS
+    delete_on_nas(job_id)  # the copy is complete
 
 
 def main() -> int:
@@ -157,6 +172,9 @@ def main() -> int:
     missing = [name for name in ("UPI", "HPC_PASSWORD", "NAS_PASSWORD") if not os.environ.get(name)]
     if missing:
         sys.exit(f"[hpc_train] add {', '.join(missing)} to ~/.bashrc and open a new terminal (see the README)")
+    missing = [tool for tool in ("rsync", "smbclient") if not shutil.which(tool)]
+    if missing:
+        sys.exit(f"[hpc_train] install {', '.join(missing)} (see the README)")
 
     try:
         client = connect()
