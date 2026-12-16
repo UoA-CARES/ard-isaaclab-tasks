@@ -11,6 +11,10 @@ import argparse
 import sys
 from distutils.util import strtobool
 
+import training_status
+
+training_status.handle_errors()
+
 from isaaclab.app import AppLauncher
 
 # add argparse arguments
@@ -68,6 +72,7 @@ sys.argv = [sys.argv[0]] + hydra_args
 # launch omniverse app
 app_launcher = AppLauncher(args_cli)
 simulation_app = app_launcher.app
+training_status.handle_errors()  # again, because Isaac Sim has replaced the error handling
 
 """Rest everything follows."""
 
@@ -268,6 +273,4 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
 
 if __name__ == "__main__":
     # run the main function
-    main()
-    # close sim app
-    simulation_app.close()
+    training_status.run(main)

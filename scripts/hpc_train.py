@@ -22,6 +22,7 @@ import sys
 import time
 from datetime import datetime
 
+import training_status
 from hpc_mount import MOUNT, NAS, mount_nas
 
 try:
@@ -29,7 +30,7 @@ try:
     from hpc_client import HPCClient
     from hpc_client.errors import HPCAuthenticationError, HPCClientError
 except ImportError:
-    sys.exit("[hpc_train] hpc-client is not installed in this Python environment, see the README")
+    training_status.end("2 tech break: hpc-client is not installed in this Python environment, see the README")
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REGISTRY = f"{NAS}:5500"
@@ -50,7 +51,7 @@ def connect() -> HPCClient:
     try:
         client.login(os.environ["UPI"], os.environ["HPC_PASSWORD"])
     except HPCClientError as error:  # stop here, because many failed logins could lock the account
-        sys.exit(f"[hpc_train] the HPC login failed, check UPI and HPC_PASSWORD: {error}")
+        sys.exit(f"the HPC login failed, check UPI and HPC_PASSWORD: {error}")
     return client
 
 
@@ -97,18 +98,15 @@ def submit(client: HPCClient, args: argparse.Namespace, train_args: list[str]) -
 
 
 def wait(client: HPCClient, job_id: str) -> str:
-    """Wait until the job has ended, and return how it ended."""
-    status = None
+    """Wait until the job has ended, show every minute that it is alive, and return the last message of the HPC."""
     while True:
         try:
             client = client or connect()
             job = client.job(job_id)["job"]
-            if job["status"] != status:
-                status = job["status"]
-                print(f"[hpc_train] {status} {job['assigned_worker_id'] or ''}", flush=True)
+            print(f"[hpc_train] {datetime.now():%H:%M} {job['status']} {job['assigned_worker_id'] or ''}", flush=True)
             if job["result"]:  # it is empty until the job has ended
                 print(f"[hpc_train] {job['result']['message']}", flush=True)
-                return status
+                return job["result"]["message"]
         except HPCAuthenticationError:
             client = None  # the login has expired, so log in again in the next round
         except (HPCClientError, httpx.HTTPError) as error:  # for example a short network problem
@@ -148,7 +146,7 @@ def move_results(job_id: str) -> None:
     delete_on_nas(job_id)  # the copy is complete
 
 
-def main() -> int:
+def main() -> str:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter, allow_abbrev=False
     )
@@ -166,35 +164,35 @@ def main() -> int:
     if args.track:
         parser.error("--track does not work: W&B needs your API key, and the HPC has no private way to receive it")
     if args.video or args.enable_cameras:  # tested on 2026-12-16; remove this check when the HPC has driver 580
-        parser.error("cameras do not work: the renderer of Isaac Sim 5.1 crashes with the GPU driver of the HPC (595)")
+        return "2 tech break: cameras do not work on the HPC, its GPU driver 595 is too new (see the README)"
     if args.checkpoint and not os.path.isfile(args.checkpoint):
         parser.error(f"--checkpoint: there is no file {args.checkpoint}")
     missing = [name for name in ("UPI", "HPC_PASSWORD", "NAS_PASSWORD") if not os.environ.get(name)]
     if missing:
-        sys.exit(f"[hpc_train] add {', '.join(missing)} to ~/.bashrc and open a new terminal (see the README)")
+        sys.exit(f"add {', '.join(missing)} to ~/.bashrc and open a new terminal (see the README)")
     missing = [tool for tool in ("rsync", "smbclient") if not shutil.which(tool)]
     if missing:
-        sys.exit(f"[hpc_train] install {', '.join(missing)} (see the README)")
+        sys.exit(f"install {', '.join(missing)} (see the README)")
 
     try:
         client = connect()
         mount_nas()
         job_id = client.job(args.job_id)["job"]["job_id"] if args.job_id else submit(client, args, train_args)
     except (KeyboardInterrupt, RuntimeError, httpx.HTTPError, subprocess.CalledProcessError) as error:
-        sys.exit(f"[hpc_train] no job was started: {error!r}")
+        sys.exit(f"no job was started: {error!r}")
     print(f"[hpc_train] job {job_id}, it continues if you stop this script (then use --job_id)", flush=True)
 
     try:
-        status = wait(client, job_id)
+        message = wait(client, job_id)
         move_results(job_id)
     except (KeyboardInterrupt, OSError, subprocess.CalledProcessError) as error:
-        print(f"\n[hpc_train] stopped: {error!r}")
-        print(f"[hpc_train] get the results later: python scripts/hpc_train.py --job_id {job_id}")
+        print(f"\n[hpc_train] get the results later: python scripts/hpc_train.py --job_id {job_id}")
         print(f"[hpc_train] stop the job:          hpc-client cancel {job_id}")
-        return 1
+        sys.exit(f"the results are not here yet: {error!r}")
     print(f"[hpc_train] the results are in logs/ and outputs/, and the printed text is in logs/hpc/{job_id}.log")
-    return 0 if status == "completed" else 1
+    with open(f"logs/hpc/{job_id}.log", errors="replace") as log:
+        return training_status.find(log) or f"2 tech break: {message}"
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    training_status.run(main)

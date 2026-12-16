@@ -20,6 +20,8 @@ import subprocess
 import sys
 from datetime import datetime
 
+import training_status
+
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)  # Ctrl+C, `kill`, closing the terminal
 
@@ -42,7 +44,7 @@ def run_options(checkpoint: str | None) -> list[str]:
     return options
 
 
-def main() -> int:
+def main() -> str:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--checkpoint", help="as in train.py; all its other arguments work too (see the README)")
     checkpoint = parser.parse_known_args()[0].checkpoint
@@ -57,9 +59,11 @@ def main() -> int:
         print(f"[docker_train] container: {name}", flush=True)
         command = ["docker", "run", "--rm", "--init", "--name", name, *run_options(checkpoint), name, *sys.argv[1:]]
         # in its own session, so that Ctrl+C reaches only this script, which then removes the container
-        return subprocess.run(command, start_new_session=True).returncode
-    except KeyboardInterrupt:
-        return 130  # the usual exit code after Ctrl+C
+        container = subprocess.Popen(
+            command, start_new_session=True, stdout=subprocess.PIPE, text=True, errors="replace"
+        )
+        status = training_status.find(container.stdout, show=True)
+        return status or f"2 tech break: the container stopped with exit code {container.wait()}"
     finally:
         signal.pthread_sigmask(signal.SIG_BLOCK, STOP_SIGNALS)  # a second Ctrl+C must not stop the clean-up
         subprocess.run(["docker", "rm", "-f", name], capture_output=True)
@@ -67,4 +71,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    training_status.run(main)

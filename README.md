@@ -125,7 +125,7 @@ docker pull nvcr.io/nvidia/isaac-lab:2.3.2
 python scripts/hpc_train.py --task Isaac-ARD-Repose-Cube-Shadow-Direct-v0 --headless
 ```
 
-The printed text of the training is saved as `logs/hpc/<job_id>.log`.
+The HPC can't show the training live, so the script prints the state of the job every minute. The printed text of the training is saved as `logs/hpc/<job_id>.log` at the end.
 
 **Setup**, once per machine:
 
@@ -165,6 +165,18 @@ python scripts/hpc_train.py --job_id <job_id>  # wait for the job again and get 
 hpc-client jobs                                # list your jobs
 hpc-client cancel <job_id>                     # stop a job
 ```
+
+#### Training status
+
+`train.py`, `docker_train.py` and `hpc_train.py` all end in the same way, so that ARD can read how a training ended. The last printed line is the status, and the exit code is the same number:
+
+| Exit code | Last line | Meaning | What ARD does |
+| :---: | --- | --- | --- |
+| 0 | `[status] 0 complete` | The training reached its last epoch, or stopped early because of `--early-stop-patience`. | Uses the result. |
+| 1 | `[status] 1 controlled break: <reason>` | The training code failed, mostly because of the reward function. For example an error in `compute_reward`, or invalid numbers (NaN). | Uses the result: the reason, and the full error text above it. |
+| 2 | `[status] 2 tech break: <reason>` | Anything else. For example no free GPU memory, a missing package, a wrong argument, a failed `--video` (see its requirements in the table above), a problem with Docker, the HPC or the NAS, or a stop from outside. | Starts the training again. |
+
+A `train.py` that crashes or is killed can't print this line, and then its exit code is another number. Read every number except 0 and 1 as 2.
 
 ### Preparing a workspace for ARD
 
@@ -231,6 +243,7 @@ ard-isaaclab-tasks/
 │   ├── docker_train.py             # the same in a Docker container
 │   ├── hpc_train.py                # the same on the CARES HPC
 │   ├── hpc_mount.py                # check that the HPC results folder is mounted, or mount it
+│   ├── training_status.py          # the status at the end of train.py, docker_train.py and hpc_train.py
 │   ├── play.py                     # run a trained policy, optionally record video
 │   ├── zero_agent.py               # run a task with zero actions (sanity check)
 │   ├── list_envs.py                # list all tasks
