@@ -173,26 +173,6 @@ class ShadowHandEnv(DirectRLEnv):
         log_reward_components(self, total_reward, reward_components)
         return total_reward
 
-    # NAME MAP. Where each part is (index in the second dimension):
-    #   part           hand_dof_pos, hand_dof_vel  actions              fingertip_*  joint names in the simulator
-    #   index finger   [2, 7, 12, 17]              [2, 7, 12]           0            robot0_FFJ*
-    #   middle finger  [3, 8, 13, 18]              [3, 8, 13]           1            robot0_MFJ*
-    #   ring finger    [4, 9, 14, 19]              [4, 9, 14]           2            robot0_RFJ*
-    #   little finger  [5, 10, 15, 20, 22]         [5, 10, 15, 17]      3            robot0_LFJ*
-    #   thumb          [6, 11, 16, 21, 23]         [6, 11, 16, 18, 19]  4            robot0_THJ*
-    #   wrist          [0, 1]                      [0, 1]               -            robot0_WRJ*
-    # What each variable is (N = num_envs):
-    #   variable                      shape      meaning
-    #   hand_dof_pos                  (N, 24)    joint angle, rad
-    #   hand_dof_vel                  (N, 24)    joint speed, rad/s
-    #   actions                       (N, 20)    target joint angle, -1 to 1 (not a speed)
-    #   fingertip_pos                 (N, 5, 3)  position, m
-    #   fingertip_velocities          (N, 5, 6)  linear 0:3 (m/s), angular 3:6 (rad/s)
-    #   object_pos                    (N, 3)     cube position, m
-    #   object_linvel, object_angvel  (N, 3)     cube speed, m/s and rad/s
-    #   goal_dist, rot_dist           (N,)       distance of the cube to the palm (m) and to the goal rotation (rad)
-    #   goal_resets                   (N,)       1 or True in the step of a success
-
     def compute_reward(self) -> tuple[torch.Tensor, dict[str, torch.Tensor]]:
         total_reward = torch.zeros(self.num_envs, device=self.device)
         reward_components: dict[str, torch.Tensor] = {}

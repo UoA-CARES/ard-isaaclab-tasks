@@ -8,6 +8,14 @@ description: >
   Control a 21-actuator humanoid robot to run as far as possible along a fixed
   forward direction, as quickly as possible, without falling over. The episode
   ends early if the robot's torso drops below a minimum height.
+name_map: |
+  DOF index -> joint (same order as dof_pos_scaled, dof_vel, actions):
+    0-1  lower_waist        9-11  right_thigh (x, y, z)
+    2-3  right_upper_arm   12-14  left_thigh (x, y, z)
+    4-5  left_upper_arm    15     right_knee
+    6    pelvis            16     left_knee
+    7    right_lower_arm   17-18  right_foot
+    8    left_lower_arm    19-20  left_foot
 task_specific_instruction: >
   **Verifying success**: Success is forward progress — how much ground the
   humanoid's torso covers along the target direction over the course of the

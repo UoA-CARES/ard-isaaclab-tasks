@@ -189,14 +189,6 @@ class LocomotionEnv(DirectRLEnv):
         log_reward_components(self, total_reward, reward_components)
         return total_reward
 
-    # DOF index -> joint (same order as dof_pos_scaled, dof_vel, actions):
-    #   0-1  lower_waist        9-11  right_thigh (x, y, z)
-    #   2-3  right_upper_arm   12-14  left_thigh (x, y, z)
-    #   4-5  left_upper_arm    15     right_knee
-    #   6    pelvis            16     left_knee
-    #   7    right_lower_arm   17-18  right_foot
-    #   8    left_lower_arm    19-20  left_foot
-
     def compute_reward(self) -> tuple[torch.Tensor, dict[str, torch.Tensor]]:
         total_reward = torch.zeros(self.num_envs, device=self.device)
         reward_components: dict[str, torch.Tensor] = {}

@@ -9,6 +9,15 @@ description: >
   orientation matches a target orientation, from state observations. Reach the
   goal pose without dropping the cube, then keep reaching freshly sampled target
   orientations, achieving as many consecutive successes as possible.
+name_map: |
+  NAME MAP. Where each part is (index in the second dimension):
+    part           hand_dof_pos, hand_dof_vel  actions              fingertip_*  joint names in the simulator
+    index finger   [2, 7, 12, 17]              [2, 7, 12]           0            robot0_FFJ*
+    middle finger  [3, 8, 13, 18]              [3, 8, 13]           1            robot0_MFJ*
+    ring finger    [4, 9, 14, 19]              [4, 9, 14]           2            robot0_RFJ*
+    little finger  [5, 10, 15, 20, 22]         [5, 10, 15, 17]      3            robot0_LFJ*
+    thumb          [6, 11, 16, 21, 23]         [6, 11, 16, 18, 19]  4            robot0_THJ*
+    wrist          [0, 1]                      [0, 1]               -            robot0_WRJ*
 task_specific_instruction: >
   **Verifying success**: The target orientation is shown by a floating reference cube in the scene. 
   This target only updates to a new orientation once the in-hand cube exactly matches it. If the cube never changes throughout the video,

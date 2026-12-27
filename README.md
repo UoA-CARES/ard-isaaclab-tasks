@@ -211,6 +211,7 @@ description: >
 | `env_file` | all tasks | Path to the environment file with `compute_reward`, the only function ARD edits. |
 | `supporting_files` | all tasks except `cartpole` | Optional. List of extra files that give the LLM more context, such as the task config (with the simulation settings) and the robot config. |
 | `description` | all tasks | What the robot should do, in plain language. |
+| `name_map` | `humanoid`, `masa_hand`, `shadow_hand` | Optional. Which index in the joint tensors is which part of the robot, in the simulator's order. ARD puts it into the LLM's prompt. |
 | `task_specific_instruction` | `humanoid`, `masa_hand`, `shadow_hand` | Optional. How to judge success and undesirable behavior in the video. |
 
 **Starting from a clean slate.** ARD regenerates each task's reward from scratch rather than editing an existing one, so every `compute_reward` in this repo ships **blank** — it returns a zero reward and an empty component dict. No reference reward leaks into the LLM's prompt, and no branch juggling is needed to keep it that way.
