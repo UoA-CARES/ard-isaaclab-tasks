@@ -19,9 +19,7 @@ Tasks are copied from the official IsaacLab 2.3.2 source (except the MASA hand t
 | `Isaac-ARD-Cartpole-v0` | Classic cartpole balancing, single-agent and low-DoF. The fast smoke-test task. |
 | `Isaac-ARD-Humanoid-Direct-v0` | A humanoid robot (21 actuated joints) learns to run forward. Based on the official `Isaac-Humanoid-Direct-v0` task. |
 | `Isaac-ARD-Repose-Cube-Shadow-Direct-v0` | Shadow Hand reposes a cube to a target orientation from **state** observations. Config, spaces and agent hyperparameters are a verbatim migration of the official `Isaac-Repose-Cube-Shadow-Direct-v0` benchmark. |
-| `Isaac-ARD-Repose-Cube-Shadow-Vision-Direct-v0` | Shadow Hand reposes a cube to a target orientation from **vision** (TiledCamera + CNN feature extractor). Verbatim migration of the official `Isaac-Repose-Cube-Shadow-Vision-Direct-v0` benchmark. |
 | `Isaac-ARD-Repose-Cube-Masa-FF-Direct-v0`<br>`Isaac-ARD-Repose-Cube-Masa-LSTM-Direct-v0` | Our **MASA hand** (21 actuated joints) reposes a cube to a target orientation. Based on IsaacLab's Shadow Hand OpenAI task, with settings changed to match the real hand. |
-| `Isaac-ARD-Repose-Cube-Shadow-OpenAI-FixedWrist-FF-Direct-v0`<br>`Isaac-ARD-Repose-Cube-Shadow-OpenAI-FixedWrist-LSTM-Direct-v0` | IsaacLab's **Shadow Hand OpenAI** task with the wrist locked (18 actuated joints) and the MASA hand's motor speed cap. Used for a fair comparison with the MASA tasks. |
 
 Run `python scripts/list_envs.py` to list all tasks.
 
@@ -231,9 +229,7 @@ ard-isaaclab-tasks/
 │       │   ├── cartpole/           # Isaac-ARD-Cartpole-v0 + ard_meta.yaml
 │       │   ├── humanoid/           # Isaac-ARD-Humanoid-Direct-v0 + ard_meta.yaml
 │       │   ├── shadow_hand/        # Isaac-ARD-Repose-Cube-Shadow-Direct-v0 (state) + ard_meta.yaml
-│       │   ├── masa_hand/          # Isaac-ARD-Repose-Cube-Masa-FF/LSTM-Direct-v0 + ard_meta.yaml + robot USD
-│       │   ├── shadow_hand_fixed_wrist/  # Isaac-ARD-Repose-Cube-Shadow-OpenAI-FixedWrist-FF/LSTM-Direct-v0
-│       │   └── shadow_hand_vision/ # Isaac-ARD-Repose-Cube-Shadow-Vision-Direct-v0 (+ -Play-v0) + ard_meta.yaml
+│       │   └── masa_hand/          # Isaac-ARD-Repose-Cube-Masa-FF/LSTM-Direct-v0 + ard_meta.yaml + robot USD
 │       └── utils/
 │           ├── events.py           # faster versions of IsaacLab's randomization terms
 │           ├── reward_logging.py   # publishes compute_reward's components to TensorBoard

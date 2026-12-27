@@ -248,22 +248,28 @@ class MasaHandEnv(DirectRLEnv):
         log_reward_components(self, total_reward, reward_components)
         return total_reward
 
+    # NAME MAP. Where each part is (index in the second dimension):
+    #   part           hand_dof_pos, hand_dof_vel, actions  fingertip_*  joint names in the simulator
+    #   index finger   [0, 4, 9, 14]                        0            index_mcp1, index_mcp2, index_pip, index_dip
+    #   middle finger  [1, 5, 10, 15]                       1            middle_mcp1, middle_mcp2, middle_pip, middle_dip
+    #   ring finger    [7, 12, 17, 20]                      4            ring_mcp1, ring_mcp2, ring_pip, ring_dip
+    #   little finger  [6, 11, 16, 19]                      3            little_mcp1, little_mcp2, little_pip, little_dip
+    #   thumb          [3, 8, 13, 18]                       2            thumb_mcp1, thumb_mcp2, thumb_pip, thumb_dip
+    #   palm           [2]                                  -            palm_abd_add
+    #   *_mcp1 and palm_abd_add move sideways, *_mcp2, *_pip and *_dip bend the finger.
+    # What each variable is (N = num_envs):
+    #   variable                      shape      meaning
+    #   hand_dof_pos                  (N, 21)    joint angle, rad
+    #   hand_dof_vel                  (N, 21)    joint speed, rad/s
+    #   actions                       (N, 21)    target joint angle, -1 to 1 (not a speed)
+    #   fingertip_pos                 (N, 5, 3)  position, m
+    #   fingertip_velocities          (N, 5, 6)  linear 0:3 (m/s), angular 3:6 (rad/s)
+    #   object_pos                    (N, 3)     cube position, m
+    #   object_linvel, object_angvel  (N, 3)     cube speed, m/s and rad/s
+    #   goal_dist, rot_dist           (N,)       distance of the cube to the palm (m) and to the goal rotation (rad)
+    #   goal_resets                   (N,)       1 or True in the step of a success
+
     def compute_reward(self) -> tuple[torch.Tensor, dict[str, torch.Tensor]]:
-        """<<< ARD EDIT TARGET >>> — the reward workspace.
-
-        All reward shaping, dense/sparse signals, and termination bonuses are
-        computed here, from `self.*` environment state only. Returns two things:
-
-        1. `total_reward`: the per-env reward the policy optimises, shape (num_envs,).
-        2. `reward_components`: a dict naming each individual term that went into
-           the total, each also shape (num_envs,). The framework logs the mean of
-           each one as `Episode/components_<name>`, so every component stays observable
-           across training and can be rescaled or discarded next iteration. Use the
-           same key set on every step.
-
-        The fixed evaluation metric (`fitness_function`) is logged from
-        `_get_dones`, outside this method, and must not be touched here.
-        """
         total_reward = torch.zeros(self.num_envs, device=self.device)
         reward_components: dict[str, torch.Tensor] = {}
 

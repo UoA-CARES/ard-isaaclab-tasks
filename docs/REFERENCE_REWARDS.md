@@ -16,7 +16,7 @@ of a class method, and the reward scales are inside it. The few `self.cfg` value
 still reads (`fall_dist`, `dof_vel_scale`) are task settings that the cfg keeps.
 
 Source: IsaacLab 2.3.2, the `Isaac-Cartpole-Direct-v0`,
-`Isaac-Repose-Cube-Shadow-Direct-v0`, `Isaac-Repose-Cube-Shadow-Vision-Direct-v0`,
+`Isaac-Repose-Cube-Shadow-Direct-v0`,
 and `Isaac-Humanoid-Direct-v0` environments. Reproduced verbatim apart from the
 `self.*` reads that the ard-isaaclab-tasks migration already hoisted out of the
 reward (see the notes).
@@ -199,18 +199,6 @@ Notes on how this differs from the file it was removed from:
   and folded the goal bonus / fall penalty in via `torch.where` on `total_reward`.
   The arithmetic above is identical; it is only regrouped so each component is a
   separate tensor that can be logged.
-
----
-
-## Shadow Hand repose (vision) — `Isaac-ARD-Repose-Cube-Shadow-Vision-Direct-v0`
-
-`source/ard_tasks/ard_tasks/tasks/direct/shadow_hand_vision/shadow_hand_vision_env.py`
-
-The vision task's reward is **byte-for-byte the same** as the state task's above.
-Only the observations differ (a wrist camera feeding a CNN feature extractor
-instead of privileged object state), and the reward scales are the same too.
-
-Use the state task's code block verbatim.
 
 ---
 

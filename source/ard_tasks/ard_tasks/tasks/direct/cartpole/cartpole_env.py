@@ -112,21 +112,6 @@ class CartpoleEnv(DirectRLEnv):
         return total_reward
 
     def compute_reward(self) -> tuple[torch.Tensor, dict[str, torch.Tensor]]:
-        """<<< ARD EDIT TARGET >>> — the reward workspace.
-
-        All reward shaping, dense/sparse signals, and termination bonuses are
-        computed here, from `self.*` environment state only. Returns two things:
-
-        1. `total_reward`: the per-env reward the policy optimises, shape (num_envs,).
-        2. `reward_components`: a dict naming each individual term that went into
-           the total, each also shape (num_envs,). The framework logs the mean of
-           each one as `Episode/components_<name>`, so every component stays observable
-           across training and can be rescaled or discarded next iteration. Use the
-           same key set on every step.
-
-        The fixed evaluation metric (`fitness_function`) is logged from
-        `_get_dones`, outside this method, and must not be touched here.
-        """
         total_reward = torch.zeros(self.num_envs, device=self.device)
         reward_components: dict[str, torch.Tensor] = {}
 
