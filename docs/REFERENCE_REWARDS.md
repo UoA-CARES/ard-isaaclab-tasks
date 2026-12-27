@@ -15,6 +15,8 @@ method of the env class. Replace the whole existing `compute_reward` method (kee
 its docstring if you like) and indent every pasted line by 4 spaces. Pasted at
 column 0, the block closes the class early and every method below it is lost,
 e.g. `AttributeError: 'ShadowHandEnv' object has no attribute 'compute_full_observations'`.
+The Humanoid and Shadow Hand cfgs no longer define the reward scales, so add the
+missing fields from the block's table to the task's cfg class too.
 
 Source: IsaacLab 2.3.2, the `Isaac-Cartpole-Direct-v0`,
 `Isaac-Repose-Cube-Shadow-Direct-v0`, `Isaac-Repose-Cube-Shadow-Vision-Direct-v0`,

@@ -71,6 +71,7 @@ class CartpoleEnv(DirectRLEnv):
 
         self.joint_pos = self.cartpole.data.joint_pos
         self.joint_vel = self.cartpole.data.joint_vel
+        self._last_fitness = torch.zeros((), device=self.device)
 
     def _setup_scene(self):
         self.cartpole = Articulation(self.cfg.robot_cfg)
@@ -138,28 +139,30 @@ class CartpoleEnv(DirectRLEnv):
 
         return total_reward, reward_components
 
-    def _log_fitness(self) -> None:
+    def _log_fitness(self, resets: torch.Tensor) -> None:
         """Log the fixed ARD evaluation metric (fitness_function).
 
         Computed from environment state only and kept OUT of `compute_reward`, so
         the ARD framework can rewrite the reward without ever touching the metric
-        it is scored on. Fitness here is the episode length (steps before the
-        pole falls).
+        it is scored on. Fitness here is the mean length of the episodes that end
+        in this step (`resets`), as in Eureka. If none ends, keep the last value.
 
         Also starts this step's `extras["log"]` dict, which `_get_rewards` then
         adds the reward components to — `_get_dones` runs first each step.
         """
         log = reset_episode_log(self)
-        log["fitness_function"] = self.episode_length_buf.float().mean()
+        if resets.any():
+            self._last_fitness = self.episode_length_buf[resets].float().mean()
+        log["fitness_function"] = self._last_fitness
 
     def _get_dones(self) -> tuple[torch.Tensor, torch.Tensor]:
         self.joint_pos = self.cartpole.data.joint_pos
         self.joint_vel = self.cartpole.data.joint_vel
 
-        self._log_fitness()
         time_out = self.episode_length_buf >= self.max_episode_length - 1
         out_of_bounds = torch.any(torch.abs(self.joint_pos[:, self._cart_dof_idx]) > self.cfg.max_cart_pos, dim=1)
         out_of_bounds = out_of_bounds | torch.any(torch.abs(self.joint_pos[:, self._pole_dof_idx]) > math.pi / 2, dim=1)
+        self._log_fitness(out_of_bounds | time_out)
         return out_of_bounds, time_out
 
     def _reset_idx(self, env_ids: Sequence[int] | None):
