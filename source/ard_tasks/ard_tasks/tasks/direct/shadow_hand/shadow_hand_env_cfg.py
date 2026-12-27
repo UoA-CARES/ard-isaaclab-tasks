@@ -217,13 +217,7 @@ class ShadowHandEnvCfg(DirectRLEnvCfg):
     reset_position_noise = 0.01  # range of position at reset
     reset_dof_pos_noise = 0.2  # range of dof pos at reset
     reset_dof_vel_noise = 0.0  # range of dof vel at reset
-    # reward scales
-    dist_reward_scale = -10.0
-    rot_reward_scale = 1.0
-    rot_eps = 0.1
-    action_penalty_scale = -0.0002
-    reach_goal_bonus = 250
-    fall_penalty = 0
+    # task / observation settings
     fall_dist = 0.24
     vel_obs_scale = 0.2
     success_tolerance = 0.1
@@ -261,13 +255,7 @@ class ShadowHandOpenAIEnvCfg(ShadowHandEnvCfg):
     reset_position_noise = 0.01  # range of position at reset
     reset_dof_pos_noise = 0.2  # range of dof pos at reset
     reset_dof_vel_noise = 0.0  # range of dof vel at reset
-    # reward scales
-    dist_reward_scale = -10.0
-    rot_reward_scale = 1.0
-    rot_eps = 0.1
-    action_penalty_scale = -0.0002
-    reach_goal_bonus = 250
-    fall_penalty = -50
+    # task / observation settings
     fall_dist = 0.24
     vel_obs_scale = 0.2
     success_tolerance = 0.4
