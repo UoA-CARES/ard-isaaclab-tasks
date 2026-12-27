@@ -10,13 +10,10 @@ Each task's editable reward now lives in `compute_reward` (see
 Use the code below to restore a task's official reward by hand when you need a
 baseline to compare an ARD-designed reward against.
 
-**How to paste a block.** The blocks start at column 0, but `compute_reward` is a
-method of the env class. Replace the whole existing `compute_reward` method (keep
-its docstring if you like) and indent every pasted line by 4 spaces. Pasted at
-column 0, the block closes the class early and every method below it is lost,
-e.g. `AttributeError: 'ShadowHandEnv' object has no attribute 'compute_full_observations'`.
-The Humanoid and Shadow Hand cfgs no longer define the reward scales, so add the
-missing fields from the block's table to the task's cfg class too.
+**How to paste a block.** Replace the whole existing `compute_reward` method of the
+env file named above the block. Nothing else to change: the block has the indentation
+of a class method, and the reward scales are inside it. The few `self.cfg` values it
+still reads (`fall_dist`, `dof_vel_scale`) are task settings that the cfg keeps.
 
 Source: IsaacLab 2.3.2, the `Isaac-Cartpole-Direct-v0`,
 `Isaac-Repose-Cube-Shadow-Direct-v0`, `Isaac-Repose-Cube-Shadow-Vision-Direct-v0`,
@@ -30,36 +27,33 @@ reward (see the notes).
 
 `source/ard_tasks/ard_tasks/tasks/direct/cartpole/cartpole_env.py`
 
-Reward scales, from `CartpoleEnvCfg`:
-
-| cfg field | value |
-|---|---|
-| `rew_scale_alive` | `1.0` |
-| `rew_scale_terminated` | `-2.0` |
-| `rew_scale_pole_pos` | `-1.0` |
-| `rew_scale_cart_vel` | `-0.01` |
-| `rew_scale_pole_vel` | `-0.005` |
-
 ```python
-def compute_reward(self) -> tuple[torch.Tensor, dict[str, torch.Tensor]]:
-    pole_pos = self.joint_pos[:, self._pole_dof_idx[0]]
-    pole_vel = self.joint_vel[:, self._pole_dof_idx[0]]
-    cart_vel = self.joint_vel[:, self._cart_dof_idx[0]]
+    def compute_reward(self) -> tuple[torch.Tensor, dict[str, torch.Tensor]]:
+        # reward scales
+        rew_scale_alive = 1.0
+        rew_scale_terminated = -2.0
+        rew_scale_pole_pos = -1.0
+        rew_scale_cart_vel = -0.01
+        rew_scale_pole_vel = -0.005
 
-    rew_alive = self.cfg.rew_scale_alive * (1.0 - self.reset_terminated.float())
-    rew_termination = self.cfg.rew_scale_terminated * self.reset_terminated.float()
-    rew_pole_pos = self.cfg.rew_scale_pole_pos * torch.sum(torch.square(pole_pos).unsqueeze(dim=1), dim=-1)
-    rew_cart_vel = self.cfg.rew_scale_cart_vel * torch.sum(torch.abs(cart_vel).unsqueeze(dim=1), dim=-1)
-    rew_pole_vel = self.cfg.rew_scale_pole_vel * torch.sum(torch.abs(pole_vel).unsqueeze(dim=1), dim=-1)
-    total_reward = rew_alive + rew_termination + rew_pole_pos + rew_cart_vel + rew_pole_vel
+        pole_pos = self.joint_pos[:, self._pole_dof_idx[0]]
+        pole_vel = self.joint_vel[:, self._pole_dof_idx[0]]
+        cart_vel = self.joint_vel[:, self._cart_dof_idx[0]]
 
-    return total_reward, {
-        "alive": rew_alive,
-        "termination": rew_termination,
-        "pole_pos": rew_pole_pos,
-        "cart_vel": rew_cart_vel,
-        "pole_vel": rew_pole_vel,
-    }
+        rew_alive = rew_scale_alive * (1.0 - self.reset_terminated.float())
+        rew_termination = rew_scale_terminated * self.reset_terminated.float()
+        rew_pole_pos = rew_scale_pole_pos * torch.sum(torch.square(pole_pos).unsqueeze(dim=1), dim=-1)
+        rew_cart_vel = rew_scale_cart_vel * torch.sum(torch.abs(cart_vel).unsqueeze(dim=1), dim=-1)
+        rew_pole_vel = rew_scale_pole_vel * torch.sum(torch.abs(pole_vel).unsqueeze(dim=1), dim=-1)
+        total_reward = rew_alive + rew_termination + rew_pole_pos + rew_cart_vel + rew_pole_vel
+
+        return total_reward, {
+            "alive": rew_alive,
+            "termination": rew_termination,
+            "pole_pos": rew_pole_pos,
+            "cart_vel": rew_cart_vel,
+            "pole_vel": rew_pole_vel,
+        }
 ```
 
 The official IsaacLab source computes this in a `@torch.jit.script` free function
@@ -73,66 +67,62 @@ is new (the official function returned only the total).
 
 `source/ard_tasks/ard_tasks/tasks/direct/humanoid/humanoid_env.py`
 
-Reward scales, from `HumanoidEnvCfg`:
-
-| cfg field | value |
-|---|---|
-| `heading_weight` | `0.5` |
-| `up_weight` | `0.1` |
-| `energy_cost_scale` | `0.05` |
-| `actions_cost_scale` | `0.01` |
-| `alive_reward_scale` | `2.0` |
-| `dof_vel_scale` | `0.1` |
-| `death_cost` | `-1.0` |
-
 ```python
-def compute_reward(self) -> tuple[torch.Tensor, dict[str, torch.Tensor]]:
-    heading_weight_tensor = torch.ones_like(self.heading_proj) * self.cfg.heading_weight
-    heading_reward = torch.where(
-        self.heading_proj > 0.8, heading_weight_tensor, self.cfg.heading_weight * self.heading_proj / 0.8
-    )
+    def compute_reward(self) -> tuple[torch.Tensor, dict[str, torch.Tensor]]:
+        # reward scales
+        heading_weight = 0.5
+        up_weight = 0.1
+        energy_cost_scale = 0.05
+        actions_cost_scale = 0.01
+        alive_reward_scale = 2.0
+        death_cost = -1.0
 
-    # aligning up axis of robot and environment
-    up_reward = torch.zeros_like(heading_reward)
-    up_reward = torch.where(self.up_proj > 0.93, up_reward + self.cfg.up_weight, up_reward)
+        heading_weight_tensor = torch.ones_like(self.heading_proj) * heading_weight
+        heading_reward = torch.where(
+            self.heading_proj > 0.8, heading_weight_tensor, heading_weight * self.heading_proj / 0.8
+        )
 
-    # energy penalty for movement
-    actions_cost = torch.sum(self.actions**2, dim=-1)
-    electricity_cost = torch.sum(
-        torch.abs(self.actions * self.dof_vel * self.cfg.dof_vel_scale) * self.motor_effort_ratio.unsqueeze(0),
-        dim=-1,
-    )
+        # aligning up axis of robot and environment
+        up_reward = torch.zeros_like(heading_reward)
+        up_reward = torch.where(self.up_proj > 0.93, up_reward + up_weight, up_reward)
 
-    # dof at limit cost
-    dof_at_limit_cost = torch.sum(self.dof_pos_scaled > 0.98, dim=-1)
+        # energy penalty for movement
+        actions_cost = torch.sum(self.actions**2, dim=-1)
+        electricity_cost = torch.sum(
+            torch.abs(self.actions * self.dof_vel * self.cfg.dof_vel_scale) * self.motor_effort_ratio.unsqueeze(0),
+            dim=-1,
+        )
 
-    # reward for duration of staying alive, and progress toward the target
-    alive_reward = torch.ones_like(self.potentials) * self.cfg.alive_reward_scale
-    progress_reward = self.potentials - self.prev_potentials
+        # dof at limit cost
+        dof_at_limit_cost = torch.sum(self.dof_pos_scaled > 0.98, dim=-1)
 
-    total_reward = (
-        progress_reward
-        + alive_reward
-        + up_reward
-        + heading_reward
-        - self.cfg.actions_cost_scale * actions_cost
-        - self.cfg.energy_cost_scale * electricity_cost
-        - dof_at_limit_cost
-    )
-    # adjust total_reward for fallen agents
-    total_reward = torch.where(
-        self.reset_terminated, torch.ones_like(total_reward) * self.cfg.death_cost, total_reward
-    )
+        # reward for duration of staying alive, and progress toward the target
+        alive_reward = torch.ones_like(self.potentials) * alive_reward_scale
+        progress_reward = self.potentials - self.prev_potentials
 
-    return total_reward, {
-        "progress": progress_reward,
-        "alive": alive_reward,
-        "up": up_reward,
-        "heading": heading_reward,
-        "actions_cost": -self.cfg.actions_cost_scale * actions_cost,
-        "electricity_cost": -self.cfg.energy_cost_scale * electricity_cost,
-        "dof_at_limit_cost": -dof_at_limit_cost,
-    }
+        total_reward = (
+            progress_reward
+            + alive_reward
+            + up_reward
+            + heading_reward
+            - actions_cost_scale * actions_cost
+            - energy_cost_scale * electricity_cost
+            - dof_at_limit_cost
+        )
+        # adjust total_reward for fallen agents
+        total_reward = torch.where(
+            self.reset_terminated, torch.ones_like(total_reward) * death_cost, total_reward
+        )
+
+        return total_reward, {
+            "progress": progress_reward,
+            "alive": alive_reward,
+            "up": up_reward,
+            "heading": heading_reward,
+            "actions_cost": -actions_cost_scale * actions_cost,
+            "electricity_cost": -energy_cost_scale * electricity_cost,
+            "dof_at_limit_cost": -dof_at_limit_cost,
+        }
 ```
 
 Notes on how this differs from the file it was removed from:
@@ -160,47 +150,42 @@ Notes on how this differs from the file it was removed from:
 
 `source/ard_tasks/ard_tasks/tasks/direct/shadow_hand/shadow_hand_env.py`
 
-Reward scales, from `ShadowHandEnvCfg`:
-
-| cfg field | value |
-|---|---|
-| `dist_reward_scale` | `-10.0` |
-| `rot_reward_scale` | `1.0` |
-| `rot_eps` | `0.1` |
-| `action_penalty_scale` | `-0.0002` |
-| `reach_goal_bonus` | `250` |
-| `fall_penalty` | `0` |
-| `fall_dist` | `0.24` |
-| `success_tolerance` | `0.1` |
-
 ```python
-def compute_reward(self) -> tuple[torch.Tensor, dict[str, torch.Tensor]]:
-    dist_rew = self.goal_dist * self.cfg.dist_reward_scale
-    rot_rew = 1.0 / (torch.abs(self.rot_dist) + self.cfg.rot_eps) * self.cfg.rot_reward_scale
-    action_penalty = torch.sum(self.actions**2, dim=-1) * self.cfg.action_penalty_scale
+    def compute_reward(self) -> tuple[torch.Tensor, dict[str, torch.Tensor]]:
+        # reward scales
+        dist_reward_scale = -10.0
+        rot_reward_scale = 1.0
+        rot_eps = 0.1
+        action_penalty_scale = -0.0002
+        reach_goal_bonus = 250
+        fall_penalty = 0
 
-    total_reward = dist_rew + rot_rew + action_penalty
-    # success bonus: object orientation within `success_tolerance` of the goal this step
-    goal_bonus = torch.where(
-        self.goal_resets.bool(),
-        torch.full_like(total_reward, float(self.cfg.reach_goal_bonus)),
-        torch.zeros_like(total_reward),
-    )
-    # fall penalty: object drifted past `fall_dist` from the in-hand position
-    fall_pen = torch.where(
-        self.goal_dist >= self.cfg.fall_dist,
-        torch.full_like(total_reward, float(self.cfg.fall_penalty)),
-        torch.zeros_like(total_reward),
-    )
-    total_reward = total_reward + goal_bonus + fall_pen
+        dist_rew = self.goal_dist * dist_reward_scale
+        rot_rew = 1.0 / (torch.abs(self.rot_dist) + rot_eps) * rot_reward_scale
+        action_penalty = torch.sum(self.actions**2, dim=-1) * action_penalty_scale
 
-    return total_reward, {
-        "dist": dist_rew,
-        "rot": rot_rew,
-        "action_penalty": action_penalty,
-        "goal_bonus": goal_bonus,
-        "fall_penalty": fall_pen,
-    }
+        total_reward = dist_rew + rot_rew + action_penalty
+        # success bonus: object orientation within `success_tolerance` of the goal this step
+        goal_bonus = torch.where(
+            self.goal_resets.bool(),
+            torch.full_like(total_reward, float(reach_goal_bonus)),
+            torch.zeros_like(total_reward),
+        )
+        # fall penalty: object drifted past `fall_dist` from the in-hand position
+        fall_pen = torch.where(
+            self.goal_dist >= self.cfg.fall_dist,
+            torch.full_like(total_reward, float(fall_penalty)),
+            torch.zeros_like(total_reward),
+        )
+        total_reward = total_reward + goal_bonus + fall_pen
+
+        return total_reward, {
+            "dist": dist_rew,
+            "rot": rot_rew,
+            "action_penalty": action_penalty,
+            "goal_bonus": goal_bonus,
+            "fall_penalty": fall_pen,
+        }
 ```
 
 Notes on how this differs from the file it was removed from:
@@ -223,20 +208,7 @@ Notes on how this differs from the file it was removed from:
 
 The vision task's reward is **byte-for-byte the same** as the state task's above.
 Only the observations differ (a wrist camera feeding a CNN feature extractor
-instead of privileged object state). Its reward scales come from
-`ShadowHandVisionEnvCfg`, which overrides four of the state task's values:
-
-| cfg field | state | vision |
-|---|---|---|
-| `dist_reward_scale` | `-10.0` | `-10.0` |
-| `rot_reward_scale` | `1.0` | `1.0` |
-| `rot_eps` | `0.1` | `0.1` |
-| `action_penalty_scale` | `-0.0002` | `-0.0002` |
-| `reach_goal_bonus` | `250` | `250` |
-| `fall_penalty` | `0` | **`-50`** |
-| `fall_dist` | `0.24` | `0.24` |
-| `success_tolerance` | `0.1` | **`0.4`** |
-| `max_consecutive_success` | `0` | **`50`** |
+instead of privileged object state), and the reward scales are the same too.
 
 Use the state task's code block verbatim.
 
@@ -246,9 +218,46 @@ Use the state task's code block verbatim.
 
 `source/ard_tasks/ard_tasks/tasks/direct/masa_hand/masa_hand_env.py`
 
-Use the Shadow Hand state task's code block above. It reads reward scales from
-`self.cfg`, and no MASA cfg defines them now, so add them to `MasaHandEnvCfg`
-when you paste the block. The values are the state task's, except `fall_penalty = -50`.
+Not an official IsaacLab task: the Shadow Hand state task's reward, but with
+`fall_penalty = -50`, as in IsaacLab's Shadow Hand OpenAI task.
+
+```python
+    def compute_reward(self) -> tuple[torch.Tensor, dict[str, torch.Tensor]]:
+        # reward scales (Shadow Hand OpenAI values)
+        dist_reward_scale = -10.0
+        rot_reward_scale = 1.0
+        rot_eps = 0.1
+        action_penalty_scale = -0.0002
+        reach_goal_bonus = 250
+        fall_penalty = -50
+
+        dist_rew = self.goal_dist * dist_reward_scale
+        rot_rew = 1.0 / (torch.abs(self.rot_dist) + rot_eps) * rot_reward_scale
+        action_penalty = torch.sum(self.actions**2, dim=-1) * action_penalty_scale
+
+        total_reward = dist_rew + rot_rew + action_penalty
+        # success bonus: object orientation within `success_tolerance` of the goal this step
+        goal_bonus = torch.where(
+            self.goal_resets.bool(),
+            torch.full_like(total_reward, float(reach_goal_bonus)),
+            torch.zeros_like(total_reward),
+        )
+        # fall penalty: object drifted past `fall_dist` from the in-hand position
+        fall_pen = torch.where(
+            self.goal_dist >= self.cfg.fall_dist,
+            torch.full_like(total_reward, float(fall_penalty)),
+            torch.zeros_like(total_reward),
+        )
+        total_reward = total_reward + goal_bonus + fall_pen
+
+        return total_reward, {
+            "dist": dist_rew,
+            "rot": rot_rew,
+            "action_penalty": action_penalty,
+            "goal_bonus": goal_bonus,
+            "fall_penalty": fall_pen,
+        }
+```
 
 ---
 
