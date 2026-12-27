@@ -44,6 +44,13 @@ def run_options(checkpoint: str | None) -> list[str]:
     return options
 
 
+def stop_once(*_) -> None:
+    """End with the clean-up. Ignore later signals: a closed terminal sends two, and the second could skip it."""
+    for stop in STOP_SIGNALS:
+        signal.signal(stop, signal.SIG_IGN)
+    raise KeyboardInterrupt
+
+
 def main() -> str:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--checkpoint", help="as in train.py; all its other arguments work too (see the README)")
@@ -51,7 +58,7 @@ def main() -> str:
 
     for stop in STOP_SIGNALS:
         if signal.getsignal(stop) != signal.SIG_IGN:  # nohup ignores a closed terminal
-            signal.signal(stop, signal.default_int_handler)  # raises KeyboardInterrupt
+            signal.signal(stop, stop_once)
 
     name = f"ard-train-{datetime.now():%Y%m%d-%H%M%S}-{os.getpid()}"  # of the image and the container
     try:
@@ -66,8 +73,9 @@ def main() -> str:
         return status or f"2 tech break: the container stopped with exit code {container.wait()}"
     finally:
         signal.pthread_sigmask(signal.SIG_BLOCK, STOP_SIGNALS)  # a second Ctrl+C must not stop the clean-up
-        subprocess.run(["docker", "rm", "-f", name], capture_output=True)
-        subprocess.run(["docker", "rmi", name], capture_output=True)  # the shared Isaac Lab part stays
+        # in their own session, because docker itself still listens to Ctrl+C
+        subprocess.run(["docker", "rm", "-f", name], capture_output=True, start_new_session=True)
+        subprocess.run(["docker", "rmi", name], capture_output=True, start_new_session=True)  # the Isaac Lab part stays
 
 
 if __name__ == "__main__":
